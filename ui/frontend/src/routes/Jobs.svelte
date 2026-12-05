@@ -10,6 +10,8 @@
   import Duration from '../lib/components/Duration.svelte'
   import EmptyState from '../lib/components/EmptyState.svelte'
   import RelativeTime from '../lib/components/RelativeTime.svelte'
+  import Input from '../lib/components/Input.svelte'
+  import Select from '../lib/components/Select.svelte'
   import StatusBadge from '../lib/components/StatusBadge.svelte'
   import { toast } from '../lib/stores/toast.svelte'
 
@@ -49,6 +51,10 @@
     ['waiting', 'Waiting'],
     ['retrying', 'Retrying'],
   ] as const
+  const statusSelectOptions = [
+    { value: '', label: 'All Statuses' },
+    ...statusOptions.map(([value, label]) => ({ value, label })),
+  ]
 
   const columns: Column[] = [
     { key: 'id', label: 'ID', width: '150px' },
@@ -386,33 +392,39 @@
   <h2>Jobs</h2>
 
   <div class="filters" aria-label="Job filters">
-    <input
+    <Input
+      class="filter-input filter-search"
       name="search"
       type="search"
+      label="Search jobs"
       placeholder="Search by job ID or arguments…"
       bind:value={searchQuery}
       oninput={() => scheduleApply()}
     />
-    <select bind:value={statusFilter} onchange={() => { userSorted = false; scheduleApply() }}>
-      <option value="">All Statuses</option>
-      {#each statusOptions as [value, label]}
-        <option {value}>{label}</option>
-      {/each}
-    </select>
-    <input
-      type="text"
+    <Select
+      class="filter-select"
+      label="Filter by status"
+      options={statusSelectOptions}
+      bind:value={statusFilter}
+      onchange={() => { userSorted = false; scheduleApply() }}
+    />
+    <Input
+      class="filter-input"
+      label="Filter by queue"
       placeholder="Queue..."
       bind:value={queueFilter}
       oninput={() => scheduleApply()}
     />
-    <input
-      type="text"
+    <Input
+      class="filter-input"
+      label="Filter by tenant"
       placeholder="Tenant..."
       bind:value={tenantFilter}
       oninput={() => scheduleApply()}
     />
-    <input
-      type="text"
+    <Input
+      class="filter-input"
+      label="Filter by job type"
       placeholder="Type..."
       bind:value={typeFilter}
       oninput={() => scheduleApply()}
@@ -608,19 +620,12 @@
     align-items: center;
   }
 
-  .filters input,
-  .filters select {
-    min-height: 32px;
-    padding: 0 var(--sp-3);
-    border: var(--border);
-    border-radius: var(--radius-input);
-    background: var(--bg-sunken);
-    color: var(--fg-primary);
-    font-size: var(--fs-body);
+  .filters :global(.filter-input) {
+    width: 168px;
   }
 
-  .filters input {
-    width: 168px;
+  .filters :global(.filter-search) {
+    width: 240px;
   }
 
   .chip-bar {
@@ -802,7 +807,9 @@
   }
 
   @media (max-width: 767px) {
-    .filters input {
+    .filters :global(.filter-input),
+    .filters :global(.filter-search),
+    .filters :global(.filter-select) {
       width: 100%;
     }
 

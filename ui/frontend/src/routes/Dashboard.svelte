@@ -6,6 +6,7 @@
   import AgeHeat from '../lib/components/AgeHeat.svelte'
   import AreaChart from '../lib/components/AreaChart.svelte'
   import MetricCard from '../lib/components/MetricCard.svelte'
+  import Select from '../lib/components/Select.svelte'
   import SegmentedControl from '../lib/components/SegmentedControl.svelte'
   import Sparkline from '../lib/components/Sparkline.svelte'
   import { error as statsError, start, stats, stop, type QueueStat } from '../lib/stores/stats.svelte'
@@ -28,6 +29,10 @@
   let glowTimer: ReturnType<typeof setTimeout> | null = null
 
   let snapshot = $derived(stats.value)
+  let queueSelectOptions = $derived([
+    { value: '', label: 'All queues' },
+    ...(snapshot?.queues ?? []).map(queue => ({ value: queue.name, label: queue.name })),
+  ])
   let topQueues = $derived((snapshot?.queues ?? []).slice().sort(compareQueues).slice(0, 5))
   let terminalTotal = $derived((snapshot?.totalCompleted ?? 0) + (snapshot?.totalFailed ?? 0) + (snapshot?.totalCancelled ?? 0))
   let failureRate = $derived(terminalTotal > 0 && snapshot ? (snapshot.totalFailed / terminalTotal) * 100 : 0)
@@ -264,19 +269,20 @@
           <p>Completed and failed terminal jobs over {chartPeriod}</p>
         </div>
         <div class="chart-controls">
-          <select class="queue-selector" value={chartQueue} onchange={(event) => switchQueue(event.currentTarget.value)} aria-label="Filter throughput by queue">
-            <option value="">All queues</option>
-            {#each snapshot.queues as queue}
-              <option value={queue.name}>{queue.name}</option>
-            {/each}
-          </select>
+          <Select
+            class="queue-selector"
+            label="Filter throughput by queue"
+            options={queueSelectOptions}
+            value={chartQueue}
+            onchange={(event) => switchQueue((event.currentTarget as HTMLSelectElement).value)}
+          />
           <SegmentedControl options={periods} value={chartPeriod} onChange={switchPeriod} />
         </div>
       </div>
       {#if historyError}
         <div class="error-banner" role="alert">{historyError}</div>
       {/if}
-      <AreaChart completed={history.completed} failed={history.failed} labels={history.labels} period={chartPeriod} />
+      <AreaChart completed={history.completed} failed={history.failed} labels={history.labels} times={history.times} period={chartPeriod} />
     </section>
 
     <section class="top-queues">
@@ -416,8 +422,7 @@
   .ops-cell strong,
   .num,
   .queue-name,
-  .view-all,
-  .queue-selector {
+  .view-all {
     font-family: var(--font-mono);
     font-feature-settings: var(--num);
   }
@@ -464,20 +469,15 @@
     gap: var(--sp-3);
   }
 
-  .queue-selector {
-    min-height: 32px;
-    padding: 0 var(--sp-3);
-    border: var(--border);
-    border-radius: var(--radius-input);
-    background: var(--bg-raised);
-    color: var(--fg-primary);
-    font-size: var(--fs-label);
-    cursor: pointer;
-    box-shadow: inset 0 1px 0 var(--inset-sheen);
+  /* Match the segmented control beside it: 32px segments + 4px padding + 1px border, per side. */
+  .chart-controls :global(.queue-selector) {
+    min-height: calc(var(--ctl-md) + var(--sp-2) + 2px);
   }
 
-  .queue-selector:focus-visible {
-    border-color: var(--accent);
+  @media (pointer: coarse) {
+    .chart-controls :global(.queue-selector) {
+      min-height: calc(var(--ctl-touch) + var(--sp-2) + 2px);
+    }
   }
 
   .queues-table {

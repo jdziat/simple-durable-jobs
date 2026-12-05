@@ -45,7 +45,7 @@
 <nav class:expanded class="nav-rail" aria-label="Primary">
   <div class="nav-links">
     {#each items as item}
-      <a href={item.href} class:active={isActive(item.path)} aria-label={item.label}>
+      <a href={item.href} class:active={isActive(item.path)} aria-label={item.label} aria-current={isActive(item.path) ? 'page' : undefined}>
         <svg viewBox="0 0 28 28" aria-hidden="true"><path d={icons[item.icon]} /></svg>
         <span class="nav-label">{item.label}</span>
         {#if item.label === 'Jobs' && failed > 0}
@@ -66,12 +66,12 @@
 <style>
   .nav-rail {
     position: sticky;
-    top: 56px;
+    top: var(--chrome-h);
     z-index: 10;
     display: flex;
     flex-direction: column;
-    width: 56px;
-    height: calc(100vh - 56px);
+    width: var(--chrome-h);
+    height: calc(100vh - var(--chrome-h));
     border-right: var(--border-strong);
     background: var(--bg-base);
     box-shadow: inset 1px 0 0 var(--inset-sheen);
@@ -94,13 +94,14 @@
     position: relative;
     display: flex;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--ctl-touch);
     border: 0;
     border-left: 3px solid transparent;
     background: transparent;
     color: var(--fg-secondary);
     text-decoration: none;
     cursor: pointer;
+    transition: color var(--dur-instant) var(--ease), background var(--dur-instant) var(--ease);
   }
 
   .nav-links a {
@@ -114,6 +115,19 @@
     background: var(--bg-raised);
   }
 
+  .nav-links a:active,
+  .rail-toggle:active {
+    background: var(--bg-sunken);
+  }
+
+  /* Inset ring: the rail clips overflow at its edge, an outer offset ring
+     would be cut off on the left side. */
+  .nav-links a:focus-visible,
+  .rail-toggle:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
   .nav-links a.active {
     color: var(--fg-primary);
     border-left-color: var(--accent);
@@ -122,9 +136,9 @@
   }
 
   svg {
-    flex: 0 0 20px;
-    width: 20px;
-    height: 20px;
+    flex: 0 0 var(--icon-md);
+    width: var(--icon-md);
+    height: var(--icon-md);
     fill: none;
     stroke: currentColor;
     stroke-width: 2;
@@ -157,11 +171,11 @@
 
   .nav-danger {
     position: absolute;
-    right: 9px;
-    top: 9px;
+    right: var(--sp-2);
+    top: var(--sp-2);
     width: 7px;
     height: 7px;
-    border-radius: 50%;
+    border-radius: var(--radius-round);
     background: var(--sig-danger);
   }
 
@@ -186,7 +200,7 @@
   .rail-toggle {
     justify-content: center;
     margin-top: auto;
-    min-height: 40px;
+    min-height: var(--sp-10);
     border-top: var(--border);
   }
 
@@ -197,7 +211,7 @@
   @media (max-width: 1023px) {
     .nav-rail,
     .nav-rail.expanded {
-      width: 56px;
+      width: var(--chrome-h);
     }
 
     .nav-label {
@@ -219,7 +233,7 @@
       bottom: 0;
       left: 0;
       width: 100%;
-      height: 56px;
+      height: var(--chrome-h);
       border-top: var(--border-strong);
       border-right: 0;
     }
@@ -233,7 +247,7 @@
 
     .nav-links a {
       justify-content: center;
-      min-height: 56px;
+      min-height: var(--chrome-h);
       border-left: 0;
       border-top: 3px solid transparent;
     }

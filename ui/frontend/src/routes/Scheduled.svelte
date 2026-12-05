@@ -3,6 +3,7 @@
   import { jobsClient } from '../lib/client'
   import DataTable, { type Column } from '../lib/components/DataTable.svelte'
   import EmptyState from '../lib/components/EmptyState.svelte'
+  import Input from '../lib/components/Input.svelte'
   import RelativeTime from '../lib/components/RelativeTime.svelte'
   import { cronToProse } from '../lib/cron'
   import { absolute, countdown } from '../lib/time'
@@ -152,15 +153,19 @@
   <h2>Scheduled</h2>
 
   <div class="filters" aria-label="Scheduled job filters">
-    <input
+    <Input
+      class="filter-input"
       name="name"
       type="search"
+      label="Filter scheduled jobs by name"
       placeholder="Filter by name..."
       bind:value={filterName}
     />
-    <input
+    <Input
+      class="filter-input"
       name="queue"
       type="search"
+      label="Filter scheduled jobs by queue"
       placeholder="Filter by queue..."
       bind:value={filterQueue}
     />
@@ -248,15 +253,8 @@
     align-items: center;
   }
 
-  .filters input {
+  .filters :global(.filter-input) {
     width: 200px;
-    min-height: 32px;
-    padding: 0 var(--sp-3);
-    border: var(--border);
-    border-radius: var(--radius-input);
-    background: var(--bg-sunken);
-    color: var(--fg-primary);
-    font-size: var(--fs-body);
   }
 
   .error {
@@ -337,7 +335,7 @@
   }
 
   @media (max-width: 767px) {
-    .filters input {
+    .filters :global(.filter-input) {
       width: 100%;
     }
   }

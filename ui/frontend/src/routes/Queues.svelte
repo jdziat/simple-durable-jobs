@@ -8,6 +8,7 @@
   import DataTable, { type Column } from '../lib/components/DataTable.svelte'
   import EmptyState from '../lib/components/EmptyState.svelte'
   import Sparkline from '../lib/components/Sparkline.svelte'
+  import Input from '../lib/components/Input.svelte'
   import StatusBadge from '../lib/components/StatusBadge.svelte'
   import { statusToken } from '../lib/status'
   import { toast } from '../lib/stores/toast.svelte'
@@ -227,9 +228,11 @@
   <h2>Queues</h2>
 
   <div class="filters" aria-label="Queue filters">
-    <input
+    <Input
+      class="filter-input"
       name="filter"
       type="search"
+      label="Filter queues by name"
       placeholder="Filter by name..."
       bind:value={filterName}
     />
@@ -351,15 +354,8 @@
     align-items: center;
   }
 
-  .filters input {
+  .filters :global(.filter-input) {
     width: 220px;
-    min-height: 32px;
-    padding: 0 var(--sp-3);
-    border: var(--border);
-    border-radius: var(--radius-input);
-    background: var(--bg-sunken);
-    color: var(--fg-primary);
-    font-size: var(--fs-body);
   }
 
   .error {
@@ -445,7 +441,7 @@
   }
 
   @media (max-width: 767px) {
-    .filters input {
+    .filters :global(.filter-input) {
       width: 100%;
     }
   }

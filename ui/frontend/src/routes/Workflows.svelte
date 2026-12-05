@@ -3,7 +3,9 @@
   import { jobsClient } from '../lib/client'
   import Button from '../lib/components/Button.svelte'
   import EmptyState from '../lib/components/EmptyState.svelte'
+  import Input from '../lib/components/Input.svelte'
   import RelativeTime from '../lib/components/RelativeTime.svelte'
+  import Select from '../lib/components/Select.svelte'
   import StatusBadge from '../lib/components/StatusBadge.svelte'
 
   type WorkflowItem = {
@@ -32,6 +34,15 @@
     ['paused', 'Paused'],
     ['waiting', 'Waiting'],
   ] as const
+  const statusSelectOptions = [
+    { value: '', label: 'All Statuses' },
+    ...statusOptions.map(([value, label]) => ({ value, label })),
+  ]
+  const sortOptions = [
+    { value: 'age', label: 'Newest first' },
+    { value: 'failures', label: 'Most failures' },
+    { value: 'progress', label: 'Most progress' },
+  ]
 
   let workflows = $state<WorkflowItem[]>([])
   let loading = $state(true)
@@ -200,24 +211,29 @@
   <h2>Workflows</h2>
 
   <div class="filters" aria-label="Workflow filters">
-    <input
+    <Input
+      class="filter-input"
       name="search"
       type="search"
+      label="Search workflows"
       placeholder="Search workflows..."
       bind:value={searchQuery}
       oninput={() => scheduleApply()}
     />
-    <select bind:value={statusFilter} onchange={() => scheduleApply()}>
-      <option value="">All Statuses</option>
-      {#each statusOptions as [value, label]}
-        <option {value}>{label}</option>
-      {/each}
-    </select>
-    <select bind:value={sortKey} onchange={() => scheduleApply(false)} aria-label="Sort workflows">
-      <option value="age">Newest first</option>
-      <option value="failures">Most failures</option>
-      <option value="progress">Most progress</option>
-    </select>
+    <Select
+      class="filter-select"
+      label="Filter by status"
+      options={statusSelectOptions}
+      bind:value={statusFilter}
+      onchange={() => scheduleApply()}
+    />
+    <Select
+      class="filter-select"
+      label="Sort workflows"
+      options={sortOptions}
+      bind:value={sortKey}
+      onchange={() => scheduleApply(false)}
+    />
     <Button variant="ghost" class="btn-clear" onclick={clearFilters}>Clear</Button>
   </div>
 
@@ -310,18 +326,7 @@
     align-items: center;
   }
 
-  .filters input,
-  .filters select {
-    min-height: 32px;
-    padding: 0 var(--sp-3);
-    border: var(--border);
-    border-radius: var(--radius-input);
-    background: var(--bg-sunken);
-    color: var(--fg-primary);
-    font-size: var(--fs-body);
-  }
-
-  .filters input {
+  .filters :global(.filter-input) {
     width: 220px;
   }
 
@@ -491,8 +496,8 @@
   }
 
   @media (max-width: 767px) {
-    .filters input,
-    .filters select {
+    .filters :global(.filter-input),
+    .filters :global(.filter-select) {
       width: 100%;
     }
 

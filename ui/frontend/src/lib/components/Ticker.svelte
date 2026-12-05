@@ -66,7 +66,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    min-height: 56px;
+    min-height: var(--chrome-h);
     padding: 0 var(--sp-4);
     border-bottom: var(--border-strong);
     background: var(--bg-base);
@@ -111,7 +111,7 @@
     color: var(--fg-secondary);
     margin-right: var(--sp-1);
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--tracking-caps);
   }
 
   .heartbeat {
@@ -130,7 +130,7 @@
   .heartbeat-dot {
     width: 6px;
     height: 6px;
-    border-radius: 50%;
+    border-radius: var(--radius-round);
     background: var(--accent);
   }
 
@@ -160,8 +160,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 28px;
-    min-width: 28px;
+    height: var(--ctl-sm);
+    min-width: var(--ctl-sm);
     border: var(--border);
     border-radius: var(--radius-input);
     background: var(--bg-raised);
@@ -170,17 +170,33 @@
 
   .icon-button {
     cursor: pointer;
+    transition: color var(--dur-instant) var(--ease), border-color var(--dur-instant) var(--ease), background var(--dur-instant) var(--ease);
   }
 
-  .icon-button:hover {
+  .icon-button:hover:not(:disabled) {
     color: var(--fg-primary);
     border-color: var(--hairline-strong);
+    background: var(--bg-sunken);
+  }
+
+  .icon-button:active:not(:disabled) {
+    background: var(--hairline);
+  }
+
+  .icon-button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .icon-button:disabled {
+    cursor: not-allowed;
+    opacity: var(--opacity-disabled);
   }
 
   .icon-button svg,
   .cmd-chip svg {
-    width: 16px;
-    height: 16px;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
   }
 
   svg {
