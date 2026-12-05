@@ -27,4 +27,16 @@
     width: min(360px, calc(100vw - var(--sp-8)));
     pointer-events: none;
   }
+
+  /* On phones the status strip sits under the ticker where the stack would land: put toasts
+     above the bottom nav (and above a fixed bulk bar) instead. */
+  @media (max-width: 767px) {
+    .toast-stack {
+      top: auto;
+      right: var(--sp-3);
+      bottom: calc(var(--chrome-h) + env(safe-area-inset-bottom, 0px) + 112px);
+      left: var(--sp-3);
+      width: auto;
+    }
+  }
 </style>

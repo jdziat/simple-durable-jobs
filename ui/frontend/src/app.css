@@ -290,3 +290,55 @@ a {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: 1ms !important; }
 }
+
+/* One control family for the Jobs page: quick-view presets, Views, Filters, Clear and the failure
+   groups all read from these tokens, so they look like one set. 44px on phones. */
+.ctl {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--ctl-md);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-input);
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ctl:hover:not(:disabled) {
+  border-color: var(--text-muted);
+}
+
+.ctl:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.ctl[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.ctl-badge {
+  min-width: 20px;
+  padding: 0 var(--sp-1);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--fs-micro);
+  line-height: 20px;
+  text-align: center;
+}
+
+@media (max-width: 639px) {
+  .ctl {
+    min-height: var(--ctl-touch);
+  }
+}

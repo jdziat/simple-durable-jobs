@@ -150,6 +150,7 @@ for (const role of ['danger', 'warn', 'info', 'ok', 'neutral', 'purple', 'paused
 }
 pairs.push(['--on-accent', '--accent', TEXT, 'text on accent button'])
 pairs.push(['--sig-danger', '--bg-raised', TEXT, 'destructive button text'])
+pairs.push(['--bg-raised', '--sig-danger', TEXT, 'solid destructive button text (surface on danger fill)'])
 // Status borders carry meaning (dashed dead-letter, toast edges).
 for (const role of ['danger', 'warn', 'info', 'ok']) {
   pairs.push([`--sig-${role}`, '--bg-base', UI, `${role} border/icon (non-text)`])

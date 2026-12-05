@@ -972,6 +972,8 @@ export const mockJobsClient = {
       type?: string
       search?: string
       metaContains?: Record<string, string>
+      since?: { toDate(): Date }
+      until?: { toDate(): Date }
       page?: number
       limit?: number
       sortKey?: string
@@ -988,6 +990,18 @@ export const mockJobsClient = {
       filtered = filtered.filter((j) => j.status === req.status)
     }
     if (req.queue) filtered = filtered.filter((j) => j.queue === req.queue)
+    // The window bounds created_at; the dead-letter view bounds dead_lettered_at
+    // instead, exactly as the real searchJobs branch does.
+    const windowAt = (j: (typeof filtered)[number]) =>
+      (req.status === 'dead-lettered' ? j.deadLetteredAt : j.createdAt)?.getTime() ?? 0
+    if (req.since) {
+      const from = req.since.toDate().getTime()
+      filtered = filtered.filter((j) => windowAt(j) >= from)
+    }
+    if (req.until) {
+      const to = req.until.toDate().getTime()
+      filtered = filtered.filter((j) => windowAt(j) <= to)
+    }
     if (req.tenant) filtered = filtered.filter((j) => (j.tenant ?? '') === req.tenant)
     if (req.type) filtered = filtered.filter((j) => j.type === req.type)
     if (req.metaContains) {
@@ -1293,18 +1307,29 @@ export const mockJobsClient = {
     }
   },
 
+  // Mirrors the real server's per-id contract: every id that was not applied is
+  // reported in `skipped` with a reason (BulkRetryJobs/BulkDeleteJobs).
   async bulkRetryJobs(req: { ids: string[] }, _opts?: CallOpts): Promise<BulkRetryJobsResponse> {
     ensureSimulation()
     const skipped: BulkSkip[] = []
     let count = 0
     for (const id of req.ids) {
       const j = [...jobs, ...workflowJobs].find((job) => job.id === id)
-      if (j && (j.status === 'failed' || j.status === 'cancelled')) {
+      if (!j) {
+        skipped.push(new BulkSkip({ id, reason: 'not found' }))
+      } else if (j.parentJobId) {
+        skipped.push(new BulkSkip({ id, reason: 'fan-out sub-job (retry its parent)' }))
+      } else if (j.status !== 'failed' && j.status !== 'cancelled') {
+        skipped.push(new BulkSkip({ id, reason: `cannot retry: status is ${j.status}` }))
+      } else {
         j.status = 'pending'
         j.lastError = ''
+        j.startedAt = null
+        j.completedAt = null
+        j.deadLetteredAt = undefined
+        j.deadLetterReason = ''
+        j.attempt = 0
         count++
-      } else {
-        skipped.push(new BulkSkip({ id, reason: j ? 'not retryable' : 'not found' }))
       }
     }
     return new BulkRetryJobsResponse({ count, skipped })
@@ -1317,11 +1342,23 @@ export const mockJobsClient = {
     for (const id of req.ids) {
       const list = [jobs, workflowJobs].find((candidate) => candidate.some((job) => job.id === id))
       const index = list ? list.findIndex((job) => job.id === id) : -1
-      if (list && list[index].status !== 'running') {
-        list.splice(index, 1)
-        count++
+      const job = list ? list[index] : undefined
+      const everyJob = [...jobs, ...workflowJobs]
+      // The real DeleteJob refuses exactly two things: a job that parents a fan-out (ErrJobHasChildren)
+      // and a fan-out sub-job whose parent is not terminal yet (ErrJobHasPendingParent).
+      const hasChildren = !!job && everyJob.some((other) => other.parentJobId === id)
+      const parent = job?.parentJobId ? everyJob.find((other) => other.id === job.parentJobId) : undefined
+      const parentLive = !!parent && !['completed', 'failed', 'cancelled'].includes(parent.status)
+      if (!job) {
+        skipped.push(new BulkSkip({ id, reason: 'not found' }))
+      } else if (hasChildren) {
+        skipped.push(new BulkSkip({ id, reason: 'workflow parent (delete the workflow instead)' }))
+      } else if (parentLive) {
+        skipped.push(new BulkSkip({ id, reason: 'fan-out sub-job of a non-terminal parent (delete once the parent finishes)' }))
       } else {
-        skipped.push(new BulkSkip({ id, reason: list ? 'running' : 'not found' }))
+        // The real DeleteJob has no status guard: a running job is deleted like any other.
+        list!.splice(index, 1)
+        count++
       }
     }
     return new BulkDeleteJobsResponse({ count, skipped })

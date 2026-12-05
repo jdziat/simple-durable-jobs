@@ -4,10 +4,13 @@
   let {
     status,
     size = 'sm',
+    quiet = false,
     class: className = '',
   }: {
     status: string
     size?: 'sm' | 'md'
+    /** Outline only, for states that are normal (pending): leaves the fill to failures. */
+    quiet?: boolean
     class?: string
   } = $props()
 
@@ -19,6 +22,7 @@
 <span
   class={`status status-${slug} ${className}`}
   class:size-md={size === 'md'}
+  class:quiet
   class:dashed={token.dashed}
   class:hatch={token.hatch}
   {style}
@@ -44,6 +48,11 @@
   .size-md {
     min-height: var(--sp-6);
     font-size: var(--fs-body);
+  }
+
+  .quiet {
+    border-color: color-mix(in srgb, var(--status-color) 30%, transparent);
+    background: transparent;
   }
 
   /* Not interactive: no hover/active/focus states by design. Status is also

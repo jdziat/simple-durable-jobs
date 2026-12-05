@@ -33,8 +33,9 @@
   ]
 
   function initialExpanded() {
-    if (typeof localStorage === 'undefined') return false
+    // typeof reads the global, and a blocked-storage browser throws on that read: keep it inside the try.
     try {
+      if (typeof localStorage === 'undefined') return false
       return localStorage.getItem('blackbox-rail') === 'expanded'
     } catch {
       return false

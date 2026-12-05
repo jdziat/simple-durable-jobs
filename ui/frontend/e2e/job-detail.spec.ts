@@ -105,7 +105,8 @@ test.describe('Job Detail', () => {
     await expect(dialog).toContainText('Permanently deletes job')
     await dialog.getByRole('textbox').fill('DELETE')
     await dialog.getByRole('button', { name: 'Delete job' }).click()
-    await expect(page).toHaveURL(/#\/jobs$/)
+    // A bare #/jobs opens on Needs attention while anything has failed (I3), so the list may rewrite it.
+    await expect(page).toHaveURL(/#\/jobs(\?(status=attention|all=1))?$/)
   })
 
   test('cancel dialog explains cooperative cancellation', async ({ page }) => {

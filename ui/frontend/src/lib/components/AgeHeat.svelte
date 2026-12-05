@@ -13,10 +13,13 @@
     ts,
     warnAfterSec = AGE_WARN_AFTER_SEC,
     dangerAfterSec = AGE_DANGER_AFTER_SEC,
+    heat = true,
   }: {
     ts: TimeInput
     warnAfterSec?: number
     dangerAfterSec?: number
+    /** False for a finished job: its age is a fact, not an alarm, so it stays neutral. */
+    heat?: boolean
   } = $props()
 
   function epoch(value: TimeInput): number {
@@ -28,7 +31,7 @@
   }
 
   let ageSec = $derived(Math.max(0, Math.floor((Date.now() - epoch(ts)) / 1000)))
-  let level = $derived(ageHeatLevel(ageSec, warnAfterSec, dangerAfterSec))
+  let level = $derived(heat ? ageHeatLevel(ageSec, warnAfterSec, dangerAfterSec) : 'neutral')
 </script>
 
 <span class="age-heat level-{level}">{relative(ts)}</span>

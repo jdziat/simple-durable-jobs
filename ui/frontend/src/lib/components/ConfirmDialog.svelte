@@ -3,7 +3,7 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, type Snippet } from 'svelte'
   import { isArmed } from '../confirm'
   import Button from './Button.svelte'
 
@@ -15,6 +15,10 @@
     confirmLabel,
     onConfirm,
     onCancel,
+    busy = false,
+    disabled = false,
+    hideConfirm = false,
+    children,
   }: {
     title: string
     body: string
@@ -23,6 +27,14 @@
     confirmLabel: string
     onConfirm: () => void
     onCancel: () => void
+    /** The confirmed action is running: both buttons wait, and the confirm shows progress. */
+    busy?: boolean
+    /** Extra reason the confirm cannot be pressed yet (beyond the typed word). */
+    disabled?: boolean
+    /** Nothing to confirm (e.g. nothing to delete): no typed field and no red button, only Cancel. */
+    hideConfirm?: boolean
+    /** Scope and options for this action, between the explanation and the typed word. */
+    children?: Snippet
   } = $props()
 
   let typed = $state('')
@@ -40,11 +52,21 @@
   }
 
   function confirm() {
-    if (!armed) return
+    if (!armed || disabled || busy) return
     onConfirm()
   }
 
   function keydown(event: KeyboardEvent) {
+    if (busy) {
+      // The action is running: Escape must not close the dialog under it, and with both buttons
+      // disabled there is nothing to Tab to, so focus stays on the dialog itself.
+      if (event.key === 'Escape' || event.key === 'Tab') {
+        event.preventDefault()
+        event.stopPropagation()
+        dialog?.focus()
+      }
+      return
+    }
     if (event.key === 'Escape') {
       event.preventDefault()
       cancel()
@@ -64,6 +86,11 @@
     }
   }
 
+  // When the call starts, the focused button becomes disabled and focus would fall to <body>.
+  $effect(() => {
+    if (busy) dialog?.focus()
+  })
+
   onMount(() => {
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setTimeout(() => (confirmWord ? input?.focus() : focusables()[0]?.focus()), 0)
@@ -75,21 +102,30 @@
 </script>
 
 <div class="dialog-backdrop" role="presentation" onkeydown={keydown}>
-  <div bind:this={dialog} class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+  <div bind:this={dialog} class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title" tabindex="-1">
     <h2 id="confirm-title">{title}</h2>
     <p>{body}</p>
+    {@render children?.()}
     {#if blastRadius}
       <div class="blast-radius">{blastRadius}</div>
     {/if}
-    {#if confirmWord}
+    {#if confirmWord && !hideConfirm}
       <label>
         <span>Type <strong>{confirmWord}</strong> to confirm</span>
         <input bind:this={input} bind:value={typed} autocomplete="off" />
       </label>
     {/if}
     <div class="dialog-actions">
-      <Button variant="ghost" onclick={cancel}>Cancel</Button>
-      <Button variant="destructive" disabled={!armed} onclick={confirm}>{confirmLabel}</Button>
+      <Button variant="ghost" disabled={busy} onclick={cancel}>Cancel</Button>
+      {#if !hideConfirm}
+        <Button
+          variant="destructive"
+          class={armed && !disabled ? 'confirm-go solid' : 'confirm-go'}
+          loading={busy}
+          disabled={!armed || disabled}
+          onclick={confirm}
+        >{busy ? 'Working…' : confirmLabel}</Button>
+      {/if}
     </div>
   </div>
 </div>
@@ -103,6 +139,10 @@
     place-items: center;
     padding: var(--sp-4);
     background: color-mix(in srgb, var(--bg-base) 72%, transparent);
+  }
+
+  .confirm-dialog:focus {
+    outline: none;
   }
 
   .confirm-dialog {
@@ -150,6 +190,23 @@
     background: var(--bg-sunken);
     color: var(--fg-primary);
     font-family: var(--font-mono);
+  }
+
+  /* Armed = solid danger fill (text is the page surface: 4.5:1 on --sig-danger in both themes,
+     asserted by scripts/contrast-check.mjs). Not armed keeps the tinted, dimmed look, so the
+     two states cannot be confused. */
+  .dialog-actions :global(.confirm-go.solid) {
+    border-color: var(--sig-danger);
+    background: var(--sig-danger);
+    color: var(--bg-raised);
+    font-weight: var(--fw-head);
+    opacity: 1;
+  }
+
+  .dialog-actions :global(.confirm-go.solid:hover:not(:disabled)) {
+    background: color-mix(in srgb, var(--sig-danger) 88%, var(--fg-primary));
+    color: var(--bg-raised);
+    box-shadow: none;
   }
 
   .dialog-actions {

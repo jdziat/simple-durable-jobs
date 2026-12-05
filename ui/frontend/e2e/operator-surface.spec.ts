@@ -12,7 +12,8 @@ async function expectJobRow(page: Page, jobId: string, visible: boolean) {
 
 test.describe('Operator Surface', () => {
   test('tenant filter round-trips through the Jobs list URL and rows', async ({ page }) => {
-    await page.goto('/#/jobs')
+    // all=1: a bare #/jobs opens on Needs attention while anything has failed (I3); this test counts every status.
+    await page.goto('/#/jobs?all=1')
     await page.waitForSelector('.jobs-table', { timeout: 10000 })
 
     const rows = page.locator('.jobs-table tbody tr')
@@ -25,7 +26,8 @@ test.describe('Operator Surface', () => {
     await expectJobRow(page, JOBS.DEADLETTERED_1, false)
 
     await page.locator('.btn-clear').click()
-    await expect(page).toHaveURL(/#\/jobs$/)
+    // Clear shows every job on purpose, so it writes all=1 (a reload must show the same).
+    await expect(page).toHaveURL(/#\/jobs\?all=1$/)
     await expect(rows).toHaveCount(20)
   })
 

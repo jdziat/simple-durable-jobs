@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { mockEventListenerCount, mockJobsClient } from './mock-client'
 
 // Packet I: an empty sort_key means "use the server's per-view default" — the
@@ -180,5 +180,93 @@ describe('mockJobsClient bulk stubs', () => {
     expect(resp.count).toBe(1)
     expect(resp.skipped).toHaveLength(1)
     expect((await mockJobsClient.listJobs({ status: 'completed' })).jobs.some((j) => j.id === done.id)).toBe(false)
+  })
+})
+
+// I3: the demo and the e2e must behave like the real server for bulk actions and the time window,
+// or the Jobs page would look right only against the mock. Each test gets a fresh module under a
+// frozen clock: the simulation never ticks, so every job keeps the status it was seeded with.
+describe('mockJobsClient bulk and window', () => {
+  type Client = typeof import('./mock-client').mockJobsClient
+  async function fresh(): Promise<Client> {
+    vi.resetModules()
+    vi.useFakeTimers({ now: new Date('2026-12-04T12:00:00Z') })
+    return (await import('./mock-client')).mockJobsClient
+  }
+  afterEach(() => vi.useRealTimers())
+
+  async function everyJob(client: Client) {
+    return (await client.listJobs({ limit: 100 })).jobs
+  }
+
+  test('bulk retry reports every id it did not apply, with the reason the status gives', async () => {
+    const client = await fresh()
+    const all = await everyJob(client)
+    const parents = new Set(all.map((j) => j.parentJobId).filter(Boolean))
+    const running = all.find((j) => j.status === 'running' && !j.parentJobId && !parents.has(j.id))!
+    const failed = all.find((j) => j.status === 'failed' && !j.parentJobId && !parents.has(j.id))!
+    expect(running).toBeDefined()
+    expect(failed).toBeDefined()
+    const resp = await client.bulkRetryJobs({ ids: [running.id, failed.id, 'does-not-exist'] })
+    expect(resp.count).toBe(1)
+    const reasons = Object.fromEntries(resp.skipped.map((s) => [s.id, s.reason]))
+    expect(reasons[running.id]).toBe('cannot retry: status is running')
+    expect(reasons['does-not-exist']).toBe('not found')
+    expect(reasons[failed.id]).toBeUndefined()
+  })
+
+  test('bulk delete follows the real rule: no status guard, but never a workflow parent or a live parent\'s sub-job', async () => {
+    const client = await fresh()
+    const all = await everyJob(client)
+    const parents = new Set(all.map((j) => j.parentJobId).filter(Boolean))
+    const byId = new Map(all.map((j) => [j.id, j]))
+    const running = all.find((j) => j.status === 'running' && !j.parentJobId && !parents.has(j.id))!
+    const workflowParent = all.find((j) => parents.has(j.id))!
+    const liveSub = all.find((j) => j.parentJobId && !['completed', 'failed', 'cancelled'].includes(byId.get(j.parentJobId)?.status ?? 'completed'))!
+    const completed = all.find((j) => j.status === 'completed' && !j.parentJobId && !parents.has(j.id))!
+    for (const j of [running, workflowParent, liveSub, completed]) expect(j).toBeDefined()
+
+    const resp = await client.bulkDeleteJobs({ ids: [running.id, workflowParent.id, liveSub.id, completed.id, 'nope'] })
+    const reasons = Object.fromEntries(resp.skipped.map((s) => [s.id, s.reason]))
+    expect(resp.count).toBe(2) // the running one (the server does not guard status) and the completed one
+    expect(reasons[running.id]).toBeUndefined()
+    expect(reasons[completed.id]).toBeUndefined()
+    expect(reasons[workflowParent.id]).toMatch(/^workflow parent/)
+    expect(reasons[liveSub.id]).toMatch(/^fan-out sub-job of a non-terminal parent/)
+    expect(reasons['nope']).toBe('not found')
+    const left = new Set((await everyJob(client)).map((j) => j.id))
+    expect(left.has(running.id)).toBe(false)
+    expect(left.has(workflowParent.id)).toBe(true)
+  })
+
+  test('since is inclusive and until is inclusive, like the server (created_at >= and <=)', async () => {
+    const client = await fresh()
+    const all = await everyJob(client)
+    const ms = (j: (typeof all)[number]) => j.createdAt!.toDate().getTime()
+    const times = [...new Set(all.map(ms))].sort((a, b) => a - b)
+    expect(times.length).toBeGreaterThan(3)
+    const edge = times[Math.floor(times.length / 2)]
+    const at = { toDate: () => new Date(edge) }
+    const since = await client.listJobs({ limit: 100, since: at })
+    const until = await client.listJobs({ limit: 100, until: at })
+    expect(since.jobs.some((j) => ms(j) === edge)).toBe(true)
+    expect(until.jobs.some((j) => ms(j) === edge)).toBe(true)
+    expect(since.jobs.every((j) => ms(j) >= edge)).toBe(true)
+    expect(until.jobs.every((j) => ms(j) <= edge)).toBe(true)
+  })
+
+  test('a window that falls between two created times splits the list exactly', async () => {
+    const client = await fresh()
+    const all = await everyJob(client)
+    const ms = (j: (typeof all)[number]) => j.createdAt!.toDate().getTime()
+    const times = [...new Set(all.map(ms))].sort((a, b) => a - b)
+    const mid = Math.floor((times[Math.floor(times.length / 2)] + times[Math.floor(times.length / 2) - 1]) / 2)
+    expect(times.includes(mid)).toBe(false)
+    const cut = { toDate: () => new Date(mid) }
+    const recent = await client.listJobs({ limit: 100, since: cut })
+    const old = await client.listJobs({ limit: 100, until: cut })
+    expect(Number(recent.total)).toBeGreaterThan(0)
+    expect(Number(old.total)).toBeGreaterThan(0)
+    expect(Number(recent.total) + Number(old.total)).toBe(Number(all.length))
   })
 })

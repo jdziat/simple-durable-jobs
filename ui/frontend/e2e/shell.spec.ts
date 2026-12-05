@@ -101,7 +101,8 @@ test.describe('Shell', () => {
     await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeFocused()
-    await expect(page).toHaveURL(/#\/jobs$/)
+    // Still on Jobs: the skip link must not route away. (A bare #/jobs may have been rewritten to the triage default.)
+    await expect(page).toHaveURL(/#\/jobs(\?(status=attention|all=1))?$/)
   })
 
   test('failed jobs badge has an accessible name and no dot duplicate', async ({ page }) => {
@@ -436,7 +437,7 @@ test.describe('Shell robustness', () => {
     const search = page.getByRole('searchbox').first()
     await search.click()
     await search.pressSequentially('abc')
-    await expect(page).toHaveURL(/search=abc/)
+    await expect(page).toHaveURL(/[?&]q=abc/)
     await expect(search).toBeFocused()
     await expect(page.getByRole('heading', { level: 1 })).not.toBeFocused()
   })

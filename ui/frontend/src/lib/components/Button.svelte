@@ -10,6 +10,8 @@
     disabled = false,
     class: className = '',
     onclick,
+    describedby,
+    title,
     children,
   }: {
     variant?: 'primary' | 'secondary' | 'ghost' | 'destructive'
@@ -19,6 +21,9 @@
     disabled?: boolean
     class?: string
     onclick?: (event: MouseEvent) => void
+    /** id of the element that explains this button (e.g. why it is disabled). */
+    describedby?: string
+    title?: string
     children?: Snippet
   } = $props()
 </script>
@@ -28,6 +33,8 @@
   type="button"
   disabled={disabled || loading}
   aria-busy={loading}
+  aria-describedby={describedby}
+  {title}
   {onclick}
 >
   {#if loading}

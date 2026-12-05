@@ -154,7 +154,7 @@
     {#if currentPath === '/'}
       <Dashboard />
     {:else if currentPath === '/jobs'}
-      <Jobs {navigate} initialStatus={queryParams.status ?? ''} initialQueue={queryParams.queue ?? ''} />
+      <Jobs {navigate} />
     {:else if jobId}
       <!-- key: remount on id change so navigating job→job (e.g. waterfall
            child links) reloads data and resets the poll/panel state. -->
