@@ -2876,22 +2876,21 @@ func TestWatchEvents_TooManyStreams(t *testing.T) {
 }
 
 func TestWatchEvents_ContextCancelled(t *testing.T) {
-	q := queue.New(&mockStorage{})
-	svc := newJobsService(&mockStorage{}, q, nil)
+	store := &mockStorage{}
+	q := queue.New(store)
+	server := httptest.NewServer(Handler(store, WithQueue(q), WithInsecureAllowUnauthenticated()))
+	defer server.Close()
+	client := jobsv1connect.NewJobsServiceClient(server.Client(), server.URL)
 
 	ctx, cancel := context.WithCancel(context.Background())
-
-	done := make(chan error, 1)
-	go func() {
-		done <- svc.WatchEvents(ctx, connect.NewRequest(&jobsv1.WatchEventsRequest{}), nil)
-	}()
-
-	// Give the goroutine time to subscribe.
-	time.Sleep(10 * time.Millisecond)
+	stream, err := client.WatchEvents(ctx, connect.NewRequest(&jobsv1.WatchEventsRequest{}))
+	require.NoError(t, err)
+	require.True(t, stream.Receive()) // the initial heartbeat: the stream is admitted
 	cancel()
-
-	err := <-done
-	assert.ErrorIs(t, err, context.Canceled)
+	for stream.Receive() {
+	}
+	require.Error(t, stream.Err())
+	assert.Equal(t, connect.CodeCanceled, connect.CodeOf(stream.Err()))
 }
 
 // ---------------------------------------------------------------------------

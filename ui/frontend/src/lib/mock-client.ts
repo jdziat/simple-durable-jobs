@@ -31,7 +31,14 @@ import {
   ResumeJobResponse,
   PauseQueueResponse,
   ResumeQueueResponse,
+  BulkRetryJobsResponse,
+  BulkDeleteJobsResponse,
+  BulkSkip,
+  Event as ProtoEvent,
 } from './gen/jobs/v1/jobs_pb.js'
+
+/** Per-call options the real Connect client accepts; the mock only needs the signal. */
+type CallOpts = { signal?: AbortSignal }
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -699,6 +706,31 @@ const scheduledJobs: ScheduledJobInfo[] = [
 // Simulation engine
 // ---------------------------------------------------------------------------
 
+// Live event bus for the mock WatchEvents stream. Events mirror the server's
+// coreEventToProto shapes ("job.started", "job.completed", ...), so the demo
+// exercises the same subscription path as a real backend.
+type EventListener = (event: ProtoEvent) => void
+const eventListeners = new Set<EventListener>()
+
+function emitEvent(type: string, j?: { id: string; queue: string }, extra: { queue?: string } = {}): void {
+  if (eventListeners.size === 0) return
+  const event = new ProtoEvent({
+    type,
+    jobId: j?.id ?? '',
+    queue: extra.queue ?? j?.queue ?? '',
+    timestamp: ts(new Date()),
+  })
+  for (const listener of [...eventListeners]) listener(event)
+}
+
+/** Heartbeat cadence of the mock stream, matching the real server's. */
+const MOCK_HEARTBEAT_MS = 10_000
+
+/** Test hook: how many WatchEvents consumers are currently attached. */
+export function mockEventListenerCount(): number {
+  return eventListeners.size
+}
+
 let simulationTimer: ReturnType<typeof setInterval> | null = null
 
 function ensureSimulation(): void {
@@ -719,6 +751,7 @@ function tick(): void {
     j.status = 'running'
     j.startedAt = new Date()
     j.attempt = j.attempt + 1
+    emitEvent('job.started', j)
   }
 
   // Complete 1-2 running jobs
@@ -737,6 +770,7 @@ function tick(): void {
       j.deadLetterReason = ''
     }
     j.completedAt = new Date()
+    emitEvent(j.status === 'failed' ? 'job.failed' : 'job.completed', j)
   }
 
   // Add 1-2 new pending jobs to keep pipeline flowing
@@ -863,6 +897,7 @@ function buildQueueStats(queueName: string): QueueStats {
 export const mockJobsClient = {
   async getStats(
     _req: Record<string, unknown>,
+    _opts?: CallOpts,
   ): Promise<GetStatsResponse> {
     ensureSimulation()
     const queues = QUEUE_NAMES.map(buildQueueStats)
@@ -882,6 +917,7 @@ export const mockJobsClient = {
 
   async getStatsHistory(
     req: { period?: string; queue?: string },
+    _opts?: CallOpts,
   ): Promise<GetStatsHistoryResponse> {
     ensureSimulation()
 
@@ -936,11 +972,14 @@ export const mockJobsClient = {
       type?: string
       search?: string
       metaContains?: Record<string, string>
+      since?: { toDate(): Date }
+      until?: { toDate(): Date }
       page?: number
       limit?: number
       sortKey?: string
       sortDir?: string
     },
+    _opts?: CallOpts,
   ): Promise<ListJobsResponse> {
     ensureSimulation()
 
@@ -951,6 +990,18 @@ export const mockJobsClient = {
       filtered = filtered.filter((j) => j.status === req.status)
     }
     if (req.queue) filtered = filtered.filter((j) => j.queue === req.queue)
+    // The window bounds created_at; the dead-letter view bounds dead_lettered_at
+    // instead, exactly as the real searchJobs branch does.
+    const windowAt = (j: (typeof filtered)[number]) =>
+      (req.status === 'dead-lettered' ? j.deadLetteredAt : j.createdAt)?.getTime() ?? 0
+    if (req.since) {
+      const from = req.since.toDate().getTime()
+      filtered = filtered.filter((j) => windowAt(j) >= from)
+    }
+    if (req.until) {
+      const to = req.until.toDate().getTime()
+      filtered = filtered.filter((j) => windowAt(j) <= to)
+    }
     if (req.tenant) filtered = filtered.filter((j) => (j.tenant ?? '') === req.tenant)
     if (req.type) filtered = filtered.filter((j) => j.type === req.type)
     if (req.metaContains) {
@@ -1021,6 +1072,7 @@ export const mockJobsClient = {
 
   async getJob(
     req: { id: string },
+    _opts?: CallOpts,
   ): Promise<GetJobResponse> {
     ensureSimulation()
     const allJobs = [...jobs, ...workflowJobs]
@@ -1037,6 +1089,7 @@ export const mockJobsClient = {
 
   async retryJob(
     req: { id: string },
+    _opts?: CallOpts,
   ): Promise<RetryJobResponse> {
     ensureSimulation()
     const j = jobs.find((job) => job.id === req.id)
@@ -1056,6 +1109,7 @@ export const mockJobsClient = {
 
   async deleteJob(
     req: { id: string; deleteSubtree?: boolean },
+    _opts?: CallOpts,
   ): Promise<DeleteJobResponse> {
     ensureSimulation()
     if (req.deleteSubtree) {
@@ -1079,6 +1133,7 @@ export const mockJobsClient = {
 
   async cancelJob(
     req: { id: string },
+    _opts?: CallOpts,
   ): Promise<CancelJobResponse> {
     ensureSimulation()
     const j = jobs.find((job) => job.id === req.id)
@@ -1096,6 +1151,7 @@ export const mockJobsClient = {
 
   async listQueues(
     _req: Record<string, unknown>,
+    _opts?: CallOpts,
   ): Promise<ListQueuesResponse> {
     ensureSimulation()
     return new ListQueuesResponse({
@@ -1105,6 +1161,7 @@ export const mockJobsClient = {
 
   async purgeQueue(
     req: { name: string; status?: string },
+    _opts?: CallOpts,
   ): Promise<PurgeQueueResponse> {
     ensureSimulation()
     let removed = 0
@@ -1122,6 +1179,7 @@ export const mockJobsClient = {
 
   async listScheduledJobs(
     _req: Record<string, unknown>,
+    _opts?: CallOpts,
   ): Promise<ListScheduledJobsResponse> {
     ensureSimulation()
     return new ListScheduledJobsResponse({
@@ -1129,7 +1187,7 @@ export const mockJobsClient = {
     })
   },
 
-  async getWorkflow(req: { jobId: string }): Promise<GetWorkflowResponse> {
+  async getWorkflow(req: { jobId: string }, _opts?: CallOpts): Promise<GetWorkflowResponse> {
     ensureSimulation()
     // Find the job in both arrays
     const allJobs = [...jobs, ...workflowJobs]
@@ -1160,43 +1218,153 @@ export const mockJobsClient = {
 
   async pauseJob(
     req: { id: string },
+    _opts?: CallOpts,
   ): Promise<PauseJobResponse> {
     ensureSimulation()
     const j = [...jobs, ...workflowJobs].find((job) => job.id === req.id)
     if (j && (j.status === 'pending' || j.status === 'running')) {
       j.status = 'paused'
+      emitEvent('job.paused', j)
     }
     return new PauseJobResponse({})
   },
 
   async resumeJob(
     req: { id: string },
+    _opts?: CallOpts,
   ): Promise<ResumeJobResponse> {
     ensureSimulation()
     const j = [...jobs, ...workflowJobs].find((job) => job.id === req.id)
     if (j && j.status === 'paused') {
       j.status = 'pending'
+      emitEvent('job.resumed', j)
     }
     return new ResumeJobResponse({})
   },
 
   async pauseQueue(
     req: { name: string },
+    _opts?: CallOpts,
   ): Promise<PauseQueueResponse> {
     ensureSimulation()
     pausedQueues.add(req.name)
+    emitEvent('queue.paused', undefined, { queue: req.name })
     return new PauseQueueResponse({})
   },
 
   async resumeQueue(
     req: { name: string },
+    _opts?: CallOpts,
   ): Promise<ResumeQueueResponse> {
     ensureSimulation()
     pausedQueues.delete(req.name)
+    emitEvent('queue.resumed', undefined, { queue: req.name })
     return new ResumeQueueResponse({})
   },
 
-  async listWorkflows(req: { page?: number; limit?: number; status?: string }): Promise<ListWorkflowsResponse> {
+  /**
+   * WatchEvents server stream. Yields simulation events until `signal` aborts,
+   * like the real stream, which never ends on its own.
+   */
+  async *watchEvents(_req: { queues?: string[] }, opts?: CallOpts): AsyncGenerator<ProtoEvent> {
+    ensureSimulation()
+    const signal = opts?.signal
+    const queued: ProtoEvent[] = []
+    let wake: (() => void) | null = null
+    const listener: EventListener = (event) => {
+      queued.push(event)
+      wake?.()
+    }
+    const onAbort = () => wake?.()
+    eventListeners.add(listener)
+    signal?.addEventListener('abort', onAbort)
+    // Like the real server: a heartbeat on open, then one every 10s. Liveness
+    // evidence only; the dashboard never shows or acts on it.
+    const beat = () => listener(new ProtoEvent({ type: 'heartbeat', timestamp: ts(new Date()) }))
+    beat()
+    const heartbeat = setInterval(beat, MOCK_HEARTBEAT_MS)
+    try {
+      while (!signal?.aborted) {
+        const next = queued.shift()
+        if (next) {
+          yield next
+          continue
+        }
+        await new Promise<void>((resolve) => {
+          wake = resolve
+          // An abort that landed after the check above but before this wake was
+          // armed would otherwise be lost and park the stream forever.
+          if (signal?.aborted || queued.length > 0) resolve()
+        })
+        wake = null
+      }
+    } finally {
+      // Runs on abort AND when the consumer stops early (break/return), so a
+      // listener and its heartbeat timer never outlive their consumer.
+      clearInterval(heartbeat)
+      eventListeners.delete(listener)
+      signal?.removeEventListener('abort', onAbort)
+    }
+  },
+
+  // Mirrors the real server's per-id contract: every id that was not applied is
+  // reported in `skipped` with a reason (BulkRetryJobs/BulkDeleteJobs).
+  async bulkRetryJobs(req: { ids: string[] }, _opts?: CallOpts): Promise<BulkRetryJobsResponse> {
+    ensureSimulation()
+    const skipped: BulkSkip[] = []
+    let count = 0
+    for (const id of req.ids) {
+      const j = [...jobs, ...workflowJobs].find((job) => job.id === id)
+      if (!j) {
+        skipped.push(new BulkSkip({ id, reason: 'not found' }))
+      } else if (j.parentJobId) {
+        skipped.push(new BulkSkip({ id, reason: 'fan-out sub-job (retry its parent)' }))
+      } else if (j.status !== 'failed' && j.status !== 'cancelled') {
+        skipped.push(new BulkSkip({ id, reason: `cannot retry: status is ${j.status}` }))
+      } else {
+        j.status = 'pending'
+        j.lastError = ''
+        j.startedAt = null
+        j.completedAt = null
+        j.deadLetteredAt = undefined
+        j.deadLetterReason = ''
+        j.attempt = 0
+        count++
+      }
+    }
+    return new BulkRetryJobsResponse({ count, skipped })
+  },
+
+  async bulkDeleteJobs(req: { ids: string[] }, _opts?: CallOpts): Promise<BulkDeleteJobsResponse> {
+    ensureSimulation()
+    const skipped: BulkSkip[] = []
+    let count = 0
+    for (const id of req.ids) {
+      const list = [jobs, workflowJobs].find((candidate) => candidate.some((job) => job.id === id))
+      const index = list ? list.findIndex((job) => job.id === id) : -1
+      const job = list ? list[index] : undefined
+      const everyJob = [...jobs, ...workflowJobs]
+      // The real DeleteJob refuses exactly two things: a job that parents a fan-out (ErrJobHasChildren)
+      // and a fan-out sub-job whose parent is not terminal yet (ErrJobHasPendingParent).
+      const hasChildren = !!job && everyJob.some((other) => other.parentJobId === id)
+      const parent = job?.parentJobId ? everyJob.find((other) => other.id === job.parentJobId) : undefined
+      const parentLive = !!parent && !['completed', 'failed', 'cancelled'].includes(parent.status)
+      if (!job) {
+        skipped.push(new BulkSkip({ id, reason: 'not found' }))
+      } else if (hasChildren) {
+        skipped.push(new BulkSkip({ id, reason: 'workflow parent (delete the workflow instead)' }))
+      } else if (parentLive) {
+        skipped.push(new BulkSkip({ id, reason: 'fan-out sub-job of a non-terminal parent (delete once the parent finishes)' }))
+      } else {
+        // The real DeleteJob has no status guard: a running job is deleted like any other.
+        list!.splice(index, 1)
+        count++
+      }
+    }
+    return new BulkDeleteJobsResponse({ count, skipped })
+  },
+
+  async listWorkflows(req: { page?: number; limit?: number; status?: string }, _opts?: CallOpts): Promise<ListWorkflowsResponse> {
     ensureSimulation()
     // Root jobs are workflow jobs with no parentJobId
     let roots = workflowJobs.filter(j => !j.parentJobId)

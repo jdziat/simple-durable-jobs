@@ -172,6 +172,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--sp-1);
+    min-height: 24px;
     border: 0;
     background: transparent;
     color: inherit;

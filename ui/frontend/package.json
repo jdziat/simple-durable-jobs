@@ -11,6 +11,7 @@
     "build:demo": "VITE_DEMO_MODE=true vite build --outDir demo-dist --base /simple-durable-jobs/demo/",
     "font:subset": "echo \"pyftsubset JetBrainsMono-Regular.ttf --output-file=src/assets/fonts/jbmono-subset.woff2 --flavor=woff2 --unicodes=U+0000-00FF,U+2018-201F,U+2026,U+2190-2193,U+25CF,U+2713 --layout-features='tnum,zero,calt,liga'\"",
     "test:unit": "vitest run src",
+    "check:contrast": "node scripts/contrast-check.mjs",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed"

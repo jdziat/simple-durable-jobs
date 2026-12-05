@@ -12,10 +12,13 @@ async function expectJobRow(page: Page, jobId: string, visible: boolean) {
 
 test.describe('Operator Surface', () => {
   test('tenant filter round-trips through the Jobs list URL and rows', async ({ page }) => {
-    await page.goto('/#/jobs')
+    // all=1: a bare #/jobs opens on Needs attention while anything has failed (I3); this test counts every status.
+    await page.goto('/#/jobs?all=1')
     await page.waitForSelector('.jobs-table', { timeout: 10000 })
 
     const rows = page.locator('.jobs-table tbody tr')
+    // The tenant filter is behind "More filters" (I6).
+    await page.getByRole('button', { name: /^More filters/ }).click()
     await page.getByPlaceholder('Tenant...').fill(TENANTS.GLOBEX)
 
     await expect(page).toHaveURL(new RegExp(`tenant=${TENANTS.GLOBEX}`))
@@ -25,7 +28,8 @@ test.describe('Operator Surface', () => {
     await expectJobRow(page, JOBS.DEADLETTERED_1, false)
 
     await page.locator('.btn-clear').click()
-    await expect(page).toHaveURL(/#\/jobs$/)
+    // Clear shows every job on purpose, so it writes all=1 (a reload must show the same).
+    await expect(page).toHaveURL(/#\/jobs\?all=1$/)
     await expect(rows).toHaveCount(20)
   })
 
@@ -34,7 +38,10 @@ test.describe('Operator Surface', () => {
     await page.waitForSelector('.job-detail .header', { timeout: 10000 })
 
     await expect(page.locator('.header .status')).toHaveText('Dead-lettered')
-    await page.locator('.dead-letter-box .btn-requeue').click()
+    // One Requeue, in the page's action bar (the dead-letter box no longer carries a second one).
+    await expect(page.locator('.actions .btn-requeue')).toHaveCount(1)
+    await expect(page.locator('.dead-letter-box .btn-requeue')).toHaveCount(0)
+    await page.locator('.actions .btn-requeue').click()
 
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
@@ -56,6 +63,7 @@ test.describe('Operator Surface', () => {
     await page.waitForSelector('.jobs-table', { timeout: 10000 })
 
     await page.locator('.filters select').selectOption('dead-lettered')
+    await page.getByRole('button', { name: /^More filters/ }).click()
     await page.getByPlaceholder('Tenant...').fill(TENANTS.ACME)
 
     await expect(page).toHaveURL(new RegExp(`status=dead-lettered.*tenant=${TENANTS.ACME}`))

@@ -7,7 +7,7 @@ test.describe('Jobs Page', () => {
   })
 
   test('shows jobs heading', async ({ page }) => {
-    await expect(page.locator('h2')).toHaveText('Jobs')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Jobs')
   })
 
   test('table loads with jobs', async ({ page }) => {
@@ -141,8 +141,11 @@ test.describe('Jobs Page', () => {
 
   test('delete a job removes it', async ({ page }) => {
     // Use a cancelled job that we don't need for other tests
-    await page.locator('.filters select').selectOption('cancelled')
-    await page.waitForTimeout(500)
+    // From an explicit URL (the bare list may be rewritten to the triage default while the first stats answer lands),
+    // and wait for the list or its empty state instead of sleeping.
+    await page.goto('/#/jobs?status=cancelled')
+    await expect(page.locator('.jobs-table tbody tr.skeleton-row')).toHaveCount(0)
+    await expect(page.locator('.jobs-table tbody tr, .empty').first()).toBeVisible()
     const beforeCount = await page.locator('.jobs-table tbody tr').count()
     if (beforeCount > 0) {
       const firstRow = page.locator('.jobs-table tbody tr').first()
@@ -156,8 +159,7 @@ test.describe('Jobs Page', () => {
       await dialog.getByRole('button', { name: 'Delete job' }).click()
 
       await expect(page.locator('.toast-ok').filter({ hasText: 'job deleted' }).first()).toBeVisible()
-      const afterCount = await page.locator('.jobs-table tbody tr').count()
-      expect(afterCount).toBeLessThan(beforeCount)
+      await expect.poll(() => page.locator('.jobs-table tbody tr:not(.skeleton-row)').count()).toBeLessThan(beforeCount)
     }
   })
 })

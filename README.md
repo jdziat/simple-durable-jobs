@@ -308,14 +308,14 @@ mux.Handle("/jobs/", http.StripPrefix("/jobs", ui.Handler(storage,
 )))
 ```
 
-The dashboard provides:
-- Real-time queue statistics (pending, running, completed, failed)
-- Historical stats charts with configurable time periods
-- Live event streaming via Connect-RPC
-- Job listing with search, filtering, and pagination
-- Job actions (retry, delete, bulk operations)
-- Queue management (purge by status)
-- Scheduled jobs overview
+The dashboard opens on a verdict (*All clear* or *Needs attention*) and provides:
+- A status strip on every page (failed jobs, failure rate, oldest pending job, no workers) that says **Stale** rather than *All clear* when it cannot vouch for its data
+- Live updates over a `WatchEvents` stream with a heartbeat, a polling fallback, and a pause control that freezes lists for reading
+- Job browser with URL-backed filters (status, queue, type, tenant, time range, metadata), saved views, keyboard shortcuts (`?` lists them), and bulk retry/delete with guarded confirmations
+- Job detail with the cause of a failure first, a lifecycle bar, large-payload viewer, checkpoints and a one-click retry that says what it will clear
+- Workflow timelines drawn to scale, with a shape as well as a colour for every status
+- Queue management (pause/resume, retry failed, purge by status), scheduled jobs with health, historical throughput charts
+- Dark and light themes, WCAG 2.2 AA focus and contrast, reflow to 320px
 
 ## Scheduled Jobs
 

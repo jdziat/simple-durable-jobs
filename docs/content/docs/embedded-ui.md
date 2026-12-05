@@ -234,62 +234,151 @@ Middleware supplied via [`WithMiddleware`](#withmiddleware) runs on every reques
 
 ## Dashboard Features
 
-The embedded Svelte SPA provides a browser-based interface for monitoring and managing jobs.
+The embedded Svelte SPA is built for the question an on-call engineer opens it with: *what is wrong right now, and what do I do about it?* Every number is live or says how old it is, and every figure is a link to the list behind it.
+
+### Status strip and freshness
+
+The bar across the top is present on every route. It shows the fleet's verdict as chips that link to the list that explains them: failed jobs, the lifetime failure rate, the age of the oldest claimable pending job, and a *No workers* chip when work is waiting and nobody is claiming it. When nothing is wrong it says **All clear**.
+
+On a phone the bar is a single row: when more than one chip is active they collapse into one summary chip ("7 failed +2") that opens the list, and the **Live** control becomes a dot. The failure rate always says *lifetime*: it is `failed / (completed + failed + cancelled)` over the whole jobs table, not a recent window.
+
+It never says *All clear* about data it cannot vouch for. If the last stats poll failed, or the data is older than three polls, the strip collapses to one **Stale** chip with its age, and the heartbeat beside the app name says `stale`. Before the first answer arrives it says `connecting`.
+
+### Live updates and the heartbeat
+
+The dashboard opens one `WatchEvents` stream per browser tab and uses events only as a hint to refresh the list that changed. A safety poll runs underneath, so a dropped event cannot leave a view wrong for long. The **Live** control in the bar names the state of that stream:
+
+| Word | Meaning |
+|------|---------|
+| `Live` | The stream is open and the server has been heard from in the last 25 seconds. The server sends a `heartbeat` event on open and every 10 seconds, so an idle stream stays Live. |
+| `Reconnecting` | The stream is being (re)opened; lists refresh every 5 seconds meanwhile. |
+| `Polling 5s` | The stream is unavailable (an older server, a rejection, a proxy that buffers it); every list polls. |
+| `Lists paused` | You froze the lists. |
+
+A hidden tab releases its stream and reopens it, with a resync, when you return.
+
+### Pause control and the frozen notice
+
+Click **Live** to freeze the lists so you can read them. A **Frozen at HH:MM:SS** notice appears on every route, says that the status bar still updates, and has a **Resume** button. Pause is per page load: reloading the page always resumes (and says so once), so a reload can never leave a list silently frozen.
 
 ### Queue Overview
 
-The dashboard home screen shows aggregate statistics across all queues:
+The home screen opens with a **verdict**: a state word (*All clear*, *Needs attention*, *Data is stale*) and five linked figures, in the order they matter: failed jobs, the oldest pending job, the fleet failure rate (lifetime), active workers and open work. Zeros step back in size and weight so a count that matters stands out.
 
-- **Pending** -- jobs waiting to be picked up by a worker.
-- **Running** -- jobs currently being executed.
-- **Completed** -- jobs that finished successfully.
-- **Failed** -- jobs that exhausted all retry attempts.
+**Open work** is pending + running + retrying + waiting jobs, so it adds up on sight to the census cells beside it. **Paused jobs** are parked on purpose and are counted separately, everywhere (the Dashboard census, the Queues table and its footer); a paused *queue* is a different thing and is badged `Queue paused`.
 
-Each queue is listed individually with its own breakdown of these counts.
+Under it are **Recent failures** (the five newest, each linking to its job), the status census grouped by what it means (needs attention, in flight, parked, done), a throughput chart, and **Top queues** by open work with a trend line per queue.
+
+The failure rate everywhere in the UI is `failed / (completed + failed + cancelled)` over the lifetime of the jobs table, and says so in its tooltip; a per-queue rate shares the formula but not the denominator.
 
 ### Job Browser
 
-A paginated, filterable view of all jobs. You can filter by:
+A paginated, filterable table of jobs (cards at phone width). **The URL is the state**: every filter, the sort, the page and the saved view are written to the hash, so a list can be bookmarked, shared and reached with Back and Forward.
 
-- **Status** -- pending, running, completed, or failed.
-- **Queue** -- show jobs from a specific queue.
-- **Type** -- filter by job type name.
-- **Search** -- free-text search across job ID and arguments.
+- **Needs attention** (the server's `failed`, which includes dead-lettered jobs), **Stuck pending**, **Running** and **All** are one row of presets; **Failed** and **Dead-lettered** are options of the status control. A bare `#/jobs` opens on *Needs attention* while anything has failed and says so in a dismissible note; `#/jobs?all=1` is the deliberate unfiltered view.
+- **Search** (job ID and arguments), **Status** and **Queue** share the row with the presets. **More filters** opens the rest: **Type**, **Tenant**, a **time range** (15m, 1h, 24h, 7d or custom) and a **metadata** filter (`key:value`); the button counts how many of them are active and opens itself when one is.
+- Age is coloured by an explicit rule, stated in the **Age** column header's tooltip: pending turns amber after 2 minutes and red after 10; running turns amber after 30 minutes and red after 6 hours. Finished jobs are neutral.
 
 {{< sdj-figure
   chrome="true"
   light="images/dashboard/jobs-light.png"
   dark="images/dashboard/jobs-dark.png"
-  alt="The Jobs view: a filterable table of jobs with ID, type, queue, status, attempts, and per-row Retry/Delete actions."
-  caption="The **Jobs** browser: filter by status, queue, or type, and retry or delete jobs inline." >}}
+  alt="The Jobs view: preset filters, a filterable table of jobs with their status, queue, attempts, duration and age, and per-row actions."
+  caption="The **Jobs** browser: presets, URL-backed filters, and one primary action per row with the rest in a menu." >}}
+
+#### Bulk actions
+
+Tick rows (Shift-click for a range) to open the bulk bar. **Select all N matching** is offered when N fits one call (1,000 jobs).
+
+- **Retry** re-queues the selection. When the selection includes dead-lettered jobs, or covers a whole filter, it asks you to type `REQUEUE`: a retry replays the job from the beginning and clears its checkpoints.
+- **Delete** asks you to type the count. **Running, waiting, retrying and paused jobs are excluded by default**; an explicit opt-in inside the confirmation includes them (their workers may still be mid-run). The server itself deletes by id and does not check status, so this guard lives in the UI and narrows, but cannot fully close, the window between selecting and confirming.
+- The selection is cleared whenever the list changes, and skipped ids stay selected with their reasons.
+
+#### Saved views
+
+**Views** saves the current filter, sort and time range under a name. Views live in your browser's `localStorage` (they are per browser, not shared) and appear as a *Saved views* group in the menu.
+
+#### Keyboard shortcuts
+
+The Jobs list is keyboard-complete. Press **?** (or use **Shortcuts** in the page header) for the full list; the essentials are:
+
+| Key | Action |
+|-----|--------|
+| `j` / `k` | Next / previous job |
+| `Enter` | Open the focused job |
+| `x` | Select or deselect the focused job |
+| `Shift` + click | Select a range of jobs |
+| `Esc` | Clear the selection |
+| `/` | Focus search |
+| `?` | Show the shortcut list |
+| `Ctrl/Cmd + K` | Command palette (any page) |
+
+On a job page, `c` copies the id and `Esc` goes back to the list you came from (with its filters).
 
 ### Job Detail
 
-Selecting a job shows its full details including arguments, timing, error messages, retry count, and all checkpoints recorded during workflow execution.
+A failed job opens on **what went wrong**: the attempt, the cause (the first line in red, the rest collapsed), and a dead-letter strip when it was dead-lettered. Directly under it is the **same-type** pivot (*Failed SendEmail jobs (5)*, or plain words when there are no other failures: a count of zero is never a link). The order is the same at every width: error, pivot, then a lifecycle bar (wait and run time side by side, to scale), the metadata, related jobs (queue, parent, root, fan-out) with links, the arguments and result (large payloads render in a bounded window with *Show all*, *Download full* and a *Copy* that always copies the original), and every checkpoint recorded during workflow execution.
+
+The actions are one bar in the header. **Retry** restarts the job from the beginning, and the line under the buttons says what that will do to *this* job (checkpoints are cleared, so steps with side effects run again). If a refresh fails after a good load, the page keeps the last good read and shows a **Stale** strip with the time of that read and a **Reload** button.
 
 ### Job Actions
 
-From the UI you can perform management actions on jobs:
+- **Retry** a failed job (resets it to pending). The button is named *Retry* only for the job; reloading data is always called *Reload*.
+- **Cancel** a running or waiting job, **Pause** and **Resume**.
+- **Delete** a job (a confirmation says what is lost; a running job offers *Cancel the job first*).
+- **Bulk retry** and **bulk delete** (see above).
+- **Queues**: pause and resume a queue, **Retry failed (N)** for a whole queue, and purge a queue by status. Purge failed is the only red item, and only inside the open menu.
 
-- **Retry** a failed job (resets it to pending).
-- **Delete** a job.
-- **Bulk retry** or **bulk delete** multiple selected jobs.
-- **Purge** an entire queue by status.
+### Queues
+
+One row per queue with open work, pending, running, **paused jobs**, failed, the queue's lifetime failure rate, the age of its oldest pending job and a **Mix** bar of its status composition (its **Key** sits in the column header). The row has one primary action (Pause or Resume) and a menu for everything that deletes or replays work. At phone width the table becomes stacked cards. A paused queue says `Queue paused` and `backlog growing` while it holds pending jobs.
+
+{{< sdj-figure
+  chrome="true"
+  light="images/dashboard/queues-light.png"
+  dark="images/dashboard/queues-dark.png"
+  alt="The Queues table: open work, pending, running, paused jobs, failed, lifetime failure rate, oldest pending, a status mix bar and one Pause or Resume button per queue."
+  caption="The **Queues** table: the parts add up to Open work, and one primary action per row." >}}
 
 ### Scheduled Jobs
 
-When `WithQueue` is provided, the dashboard lists all registered scheduled jobs with their schedule expressions and target queues.
+When `WithQueue` is provided, the dashboard lists every registered schedule with its expression, queue, next run (a live countdown, `due now` at the boundary), last run, and a **health** badge with a shape as well as a colour (*On track*, *Overdue · N missed*, *Never fires*), and a **View jobs** link to the jobs of that type in that queue. The Last run column appears only when the API has a last run for at least one schedule (a schedule that has not fired says *never run*). There is no run-now: nothing in the API runs a schedule on demand. Filters and sort are in the URL.
+
+{{< sdj-figure
+  chrome="true"
+  light="images/dashboard/scheduled-light.png"
+  dark="images/dashboard/scheduled-dark.png"
+  alt="The Scheduled view: each schedule with its cron expression in words, queue, next run, last run, a health badge and a View jobs link."
+  caption="**Scheduled**: health at a glance, and a link to what each schedule enqueued." >}}
 
 ### Workflows
 
-Fan-out/fan-in jobs get a dedicated view showing each parent workflow, its strategy (`fail_fast`, `collect_all`, or `threshold`), a progress bar of completed/failed children, and live status.
+Fan-out/fan-in jobs get a dedicated list, **failing workflows first**, with each parent's strategy (`fail_fast`, `collect_all`, or `threshold`), a progress bar and an **Open failed job** link. A workflow's own page draws an honest timeline: bars are to scale, a running job is cut short with a slanted break and its real elapsed time printed beside it, and a job that never started sits in a *no start time* gutter instead of at its creation time. The timeline is a keyboard tree (arrows, Home/End, Enter to open a job, Space for details, Esc to close).
+
+{{< sdj-figure
+  chrome="true"
+  light="images/dashboard/job-detail-light.png"
+  dark="images/dashboard/job-detail-dark.png"
+  alt="A failed job: the last error first, then its lifecycle, metadata, arguments and checkpoints, and the workflow timeline it belongs to."
+  caption="A failed **job** inside a workflow: the cause first, one action bar, checkpoints, and the timeline." >}}
+
+{{< sdj-figure
+  chrome="true"
+  light="images/dashboard/workflow-light.png"
+  dark="images/dashboard/workflow-dark.png"
+  alt="A workflow's timeline: the root job and its fan-out children drawn to scale, with status glyphs and a running job cut short by a break mark."
+  caption="A **workflow** page: every job on one scale, with a shape as well as a colour for every status." >}}
 
 {{< sdj-figure
   chrome="true"
   light="images/dashboard/workflows-light.png"
   dark="images/dashboard/workflows-dark.png"
   alt="The Workflows view: fan-out/fan-in parents with strategy badges, completed/failed progress bars, and status."
-  caption="The **Workflows** view: track fan-out/fan-in progress and strategy at a glance." >}}
+  caption="The **Workflows** view: failing workflows first, with progress and strategy at a glance." >}}
+
+### Accessibility and themes
+
+Dark and light themes share one set of colour roles; the default follows `prefers-color-scheme`. Status is never colour alone (every status has a shape and a word). Focus rings are at least 2px and 3:1, motion stops under `prefers-reduced-motion`, and the layout reflows to 320px with no horizontal page scroll. Every route has one `h1` and its own document title.
 
 ### Historical Charts
 
@@ -395,7 +484,7 @@ The UI exposes a Connect-RPC service (`jobs.v1.JobsService`) with 19 methods. Th
 | `ListScheduledJobs` | Unary            | Returns all registered scheduled jobs with their schedule expressions and target queues. Requires `WithQueue`. |
 | `GetWorkflow`       | Unary            | Returns one fan-out/fan-in workflow tree, rooted at the job's top-most ancestor. |
 | `ListWorkflows`     | Unary            | Paginated listing of workflow root jobs. Requires `UIStorage`.       |
-| `WatchEvents`       | Server streaming | Streams real-time job events. Supports filtering by queue names. Maximum 50 concurrent streams; additional connections receive a `ResourceExhausted` error. |
+| `WatchEvents`       | Server streaming | Streams real-time job events. Supports filtering by queue names. Maximum 50 concurrent streams; additional connections receive a `ResourceExhausted` error. The stream also carries `type="heartbeat"` frames (one on open, then every 10s); clients should treat them as liveness only and ignore them as events. |
 
 ## Advanced Topics
 

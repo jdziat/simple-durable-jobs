@@ -8,7 +8,7 @@ async function waitForWorkflows(page: import('@playwright/test').Page) {
 test.describe('Workflows Page', () => {
   test('shows workflows heading', async ({ page }) => {
     await page.goto('/#/workflows')
-    await expect(page.locator('h2')).toHaveText('Workflows')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Workflows')
   })
 
   test('shows workflow cards', async ({ page }) => {

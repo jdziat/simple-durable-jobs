@@ -4,10 +4,16 @@
   let {
     status,
     size = 'sm',
+    quiet = false,
+    label,
     class: className = '',
   }: {
     status: string
     size?: 'sm' | 'md'
+    /** Outline only, for states that are normal (pending): leaves the fill to failures. */
+    quiet?: boolean
+    /** Words on the badge when they should differ from the status's own ("Queue paused" for a queue). */
+    label?: string
     class?: string
   } = $props()
 
@@ -19,16 +25,17 @@
 <span
   class={`status status-${slug} ${className}`}
   class:size-md={size === 'md'}
+  class:quiet
   class:dashed={token.dashed}
   class:hatch={token.hatch}
   {style}
->{token.label}</span>
+>{label ?? token.label}</span>
 
 <style>
   .status {
     display: inline-flex;
     align-items: center;
-    min-height: 20px;
+    min-height: var(--sp-5);
     padding: 0 var(--sp-2);
     border: 1px solid color-mix(in srgb, var(--status-color) 55%, transparent);
     border-radius: var(--radius-chip);
@@ -42,10 +49,17 @@
   }
 
   .size-md {
-    min-height: 24px;
+    min-height: var(--sp-6);
     font-size: var(--fs-body);
   }
 
+  .quiet {
+    border-color: color-mix(in srgb, var(--status-color) 30%, transparent);
+    background: transparent;
+  }
+
+  /* Not interactive: no hover/active/focus states by design. Status is also
+     carried by the label text, so colour is never the only signal. */
   .dashed {
     border: 2px dashed var(--sig-danger);
   }

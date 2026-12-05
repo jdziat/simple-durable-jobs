@@ -3,8 +3,8 @@ import { test, expect } from '@playwright/test'
 test.describe('Navigation', () => {
   test('ticker shows app identity', async ({ page }) => {
     await page.goto('/')
-    await expect(page.locator('.app-identity')).toHaveText('Durable Jobs')
-    await expect(page).toHaveTitle('Durable Jobs')
+    await expect(page.locator('.app-identity .app-full')).toHaveText('Durable Jobs')
+    await expect(page).toHaveTitle('Dashboard \u00b7 Durable Jobs')
   })
 
   test('dark theme actually paints dark', async ({ page }) => {
@@ -44,14 +44,14 @@ test.describe('Navigation', () => {
     await page.locator('.nav-links').getByRole('link', { name: 'Jobs' }).click()
     await expect(page).toHaveURL(/#\/jobs/)
     await expect(page.locator('.nav-links a[href="#/jobs"]')).toHaveClass(/active/)
-    await expect(page.locator('h2')).toHaveText('Jobs')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Jobs')
   })
 
   test('clicking Queues navigates to queues page', async ({ page }) => {
     await page.goto('/')
     await page.locator('.nav-links').getByRole('link', { name: 'Queues' }).click()
     await expect(page).toHaveURL(/#\/queues/)
-    await expect(page.locator('h2')).toHaveText('Queues')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Queues')
   })
 
   test('clicking Scheduled navigates to scheduled page', async ({ page }) => {
@@ -64,6 +64,6 @@ test.describe('Navigation', () => {
     await page.goto('/')
     await page.locator('.nav-links').getByRole('link', { name: 'Workflows' }).click()
     await expect(page).toHaveURL(/#\/workflows/)
-    await expect(page.locator('h2')).toHaveText('Workflows')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Workflows')
   })
 })

@@ -47,8 +47,32 @@ The project uses a layered architecture with a root facade pattern:
 - Backend: Connect-RPC service in `ui/service.go`, stats collection in `ui/stats_collector.go`.
 - The UI handler is mounted via `ui.Handler(storage, opts...)` and serves both API and static assets.
 - Stats collector subscribes to queue events and periodically snapshots queue depth.
-- Stream limits: max 50 concurrent `WatchEvents` streams (atomic counter).
+- Stream limits: max 50 concurrent `WatchEvents` streams (atomic counter). The stream sends `type="heartbeat"` events on open and every 10s (`watchHeartbeatInterval`); clients treat them as liveness only.
 - Fallback queries are capped to prevent OOM (1000 jobs per status).
+
+#### Frontend layout (`ui/frontend/src`)
+
+- `routes/` one folder per page, each with a controller (`*Page.svelte.ts`: what is fetched and when), pure model files in `lib/` (`dashboardModel`, `queuesModel`, `scheduledModel`, `workflowsModel`, `jobsQuery`) and small presentational components. `routes/jobs`, `routes/job`, `routes/workflow`, `routes/queues`, `routes/scheduled`, `routes/dashboard`. The top-level `Jobs.svelte`, `JobDetail.svelte`, `Dashboard.svelte`, ... compose them.
+- `lib/stores/resource.svelte.ts` is the one data primitive (loading, data, error, `lastUpdated`, `stale`, single-flight refresh, abort on unmount, every timer tracked). `lib/stores/liveEvents.svelte.ts` and `liveConnection.svelte.ts` own the `WatchEvents` stream (live / reconnecting / polling / paused) and `bindLive` ties a resource to it; `stats.svelte.ts` is the shared `GetStats` poll behind the status strip.
+- `lib/components/` shared controls (`Button`, `PageHeader`, `PageState`, `StaleChip`, `ReloadButton`, `ConfirmDialog`, `OverflowMenu`, ...). Reuse them; do not copy their markup.
+- Tokens live in `src/app.css` as roles (`--fg-*`, `--bg-*`, `--sig-*`, `--focus-ring`, spacing, type and motion scales) with a dark and a light set. Components use roles, not literal colours. `npm run check:contrast` (`scripts/contrast-check.mjs`) exits non-zero when a token pair drops below its WCAG ratio in either theme.
+- The documented `const periods: Period[]` in `routes/Dashboard.svelte` is parsed by `ui/zz_embedded_ui_docs_test.go`; keep the two in step.
+- Data honesty rules: a number is live or says how old it is; stale data is never "All clear"; a failed refresh after a good load keeps the last good read behind a Stale strip; one definition per figure (failure rate is `failureRatePct`, open work is `queueBacklog`, age colours are `ageHeat.ts`).
+- The URL is the state of the Jobs, Scheduled and Workflows lists (`lib/jobsQuery.ts` is the one serializer).
+
+#### Frontend commands (`ui/frontend`)
+
+```bash
+npm ci
+npm run check            # svelte-check, 0 errors 0 warnings
+npm run test:unit        # vitest
+npm run check:contrast   # token contrast gate, both themes
+npm run build            # writes dist/ (committed; must match a fresh build)
+npm run build:demo       # mock-client demo bundle, served under /simple-durable-jobs/demo/
+npx playwright test      # e2e against ui/cmd/e2etestserver (seeded SQLite)
+```
+
+`dist/` is embedded with `go:embed` and CI compares it to a fresh build, so commit it with the source change that produced it.
 
 ## Adding New Features
 

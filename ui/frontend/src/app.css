@@ -15,10 +15,11 @@
   --bg-raised: #11151F;
   --bg-sunken: #070910;
   --hairline: #1C2230;
+  --skeleton: #444D61;       /* loading placeholders: >= 1.5:1 against the page and raised surfaces */
   --hairline-strong: #2A3142;
   --fg-primary: #E6EAF2;
   --fg-secondary: #9AA4B8;
-  --fg-muted: #6B7689;
+  --fg-muted: #8893A6;
   --inset-sheen: rgba(255,255,255,0.03);
   --sig-danger: #FF5C5C;
   --sig-danger-bg: #3A1518;
@@ -32,15 +33,29 @@
   --sig-ok: #34D399;
   --sig-ok-bg: #0F2A22;
   --sig-ok-glow: rgba(52,211,153,0.38);
-  --sig-neutral: #7C8696;
+  --sig-neutral: #8E98A8;
   --sig-neutral-bg: #1A1F2B;
   --sig-purple: #B084F5;
   --sig-purple-bg: #261A3A;
   --sig-purple-glow: rgba(176,132,245,0.40);
-  --sig-paused: #5C6B82;
+  --sig-paused: #8A9BB5;
   --sig-paused-bg: #1A2030;
+  --input-border: #6B7690;
+  --chart-fill-completed: rgba(52,211,153,0.14);
+  --chart-fill-failed: rgba(255,92,92,0.32);
   --accent: #4F8CFF;
   --accent-ring: rgba(79,140,255,0.55);
+  /* v2 additions (dark). Solid, not alpha: a focus ring must hold 3:1 on
+     every surface, and an alpha colour changes with what is behind it. */
+  --accent-text: #78A9FF;
+  --on-accent: #0B0E14;
+  /* Button steps: ~8% HSL lightness per state (rest 65.5, hover 73.6, active 81.7). */
+  --accent-hover: color-mix(in srgb, var(--accent) 70%, var(--fg-primary));
+  --accent-active: color-mix(in srgb, var(--accent) 40%, var(--fg-primary));
+  --focus-ring: #78A9FF;
+  --shadow-1: 0 0 0 1px var(--hairline);
+  --shadow-2: 0 4px 16px rgba(0,0,0,0.45);
+  --shadow-3: 0 8px 32px rgba(0,0,0,0.5);
 }
 
 [data-theme="light"] {
@@ -48,72 +63,177 @@
   --bg-raised: #FFFFFF;
   --bg-sunken: #EEF1F6;
   --hairline: #E2E6EE;
+  --skeleton: #AEB6C6;
   --hairline-strong: #CDD4E0;
   --fg-primary: #161A22;
   --fg-secondary: #51596B;
-  --fg-muted: #79808F;
+  --fg-muted: #5E6575;
   --inset-sheen: rgba(0,0,0,0.02);
-  --sig-danger: #D92D2D;
+  --sig-danger: #C42222;
   --sig-danger-bg: #FDECEC;
-  --sig-danger-glow: rgba(217,45,45,0.30);
+  --sig-danger-glow: rgba(196,34,34,0.30);
   --sig-warn: #8A5A00;
   --sig-warn-bg: #FBF1DE;
-  --sig-warn-glow: rgba(183,121,31,0.28);
-  --sig-info: #2563EB;
+  --sig-warn-glow: rgba(138,90,0,0.28);
+  --sig-info: #1D55D8;
   --sig-info-bg: #E7EEFD;
-  --sig-info-glow: rgba(37,99,235,0.28);
-  --sig-ok: #0F8A5F;
+  --sig-info-glow: rgba(29,85,216,0.28);
+  --sig-ok: #0A7350;
   --sig-ok-bg: #E2F4EC;
-  --sig-ok-glow: rgba(15,138,95,0.28);
-  --sig-neutral: #6B7280;
+  --sig-ok-glow: rgba(10,115,80,0.28);
+  --sig-neutral: #596070;
   --sig-neutral-bg: #EEF0F4;
   --sig-purple: #7C3AED;
   --sig-purple-bg: #F0E9FD;
   --sig-purple-glow: rgba(124,58,237,0.28);
-  --sig-paused: #5C6B82;
+  --sig-paused: #435068;
   --sig-paused-bg: #EEF1F6;
+  --input-border: #7A8396;
+  --chart-fill-completed: rgba(10,115,80,0.10);
+  --chart-fill-failed: rgba(196,34,34,0.28);
   --accent: #2563EB;
   --accent-ring: rgba(37,99,235,0.45);
+  --accent-text: #1D4ED8;
+  --on-accent: #FFFFFF;
+  /* Light steps: rest 53.3, hover ~45, active ~37. */
+  --accent-hover: color-mix(in srgb, var(--accent) 80%, var(--fg-primary));
+  --accent-active: color-mix(in srgb, var(--accent) 62%, var(--fg-primary));
+  --focus-ring: #1D4ED8;
+  --shadow-1: 0 1px 2px rgba(22,26,34,0.08);
+  --shadow-2: 0 4px 12px rgba(22,26,34,0.12);
+  --shadow-3: 0 8px 28px rgba(22,26,34,0.18);
 }
 
+/* Derived tokens. These reference theme palette values, and a custom property
+   that holds var() is resolved on the element that declares it. Declaring them
+   on every theme scope (not only :root) lets a nested [data-theme] subtree, such
+   as the side-by-side previews in #/components, re-resolve against its own
+   palette. No palette VALUES live here, so it cannot win a cascade tie. */
+:root,
+[data-theme="dark"],
+[data-theme="light"] {
+  /* Roles. Map to the theme palette above; do not hard-code colour in components. */
+  --surface: var(--bg-base);
+  --surface-raised: var(--bg-raised);
+  --surface-sunken: var(--bg-sunken);
+  --border-color: var(--hairline);          /* --border is the 1px shorthand */
+  --border-color-strong: var(--hairline-strong);
+  --text: var(--fg-primary);
+  --text-secondary: var(--fg-secondary);
+  --text-muted: var(--fg-muted);
+  --placeholder: var(--fg-muted);
+  --input-bg: var(--bg-raised);
+  --focus: var(--focus-ring);
+  --success: var(--sig-ok);
+  --success-text: var(--sig-ok);
+  --success-bg: var(--sig-ok-bg);
+  --warning: var(--sig-warn);
+  --warning-text: var(--sig-warn);
+  --warning-bg: var(--sig-warn-bg);
+  --danger: var(--sig-danger);
+  --danger-text: var(--sig-danger);
+  --danger-bg: var(--sig-danger-bg);
+  --info: var(--sig-info);
+  --info-text: var(--sig-info);
+  --info-bg: var(--sig-info-bg);
+
+  /* Borders and elevation. Level 0 = flat (hairline). 1 = raised card,
+     2 = popover/menu, 3 = modal/toast. Dark swaps shadow for hairline. */
+  --border: 1px solid var(--hairline);
+  --border-strong: 1px solid var(--hairline-strong);
+  --panel: var(--border);
+  --elev-0: none;
+  --elev-1: var(--shadow-1);
+  --elev-2: var(--shadow-2);
+  --elev-3: var(--shadow-3);
+  --shadow-overlay: var(--shadow-3);
+}
+
+/* ---------------------------------------------------------------------------
+   Token layer v2 (theme-independent scales). Every legacy name below is kept: the
+   components and e2e specs reference them. New code should prefer the role
+   aliases declared in the derived-token block above.
+   --------------------------------------------------------------------------- */
 :root {
+  /* Families: one mono for identifiers and numbers, one sans for labels. */
   --font-mono: "JBMono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
   --num: "tnum" 1, "zero" 1;
-  --fs-micro: 0.6875rem;
-  --fs-label: 0.75rem;
-  --fs-body: 0.8125rem;
-  --fs-emph: 0.875rem;
-  --fs-section: 1rem;
-  --fs-title: 1.25rem;
-  --fs-hero: 1.75rem;
-  --fs-hero-lg: 2.125rem;
+
+  /* Type scale. Base 13px (dense UI), steps of roughly 1.2 and rounded to
+     whole px: 11 / 12 / 13 / 14 / 16 / 20 / 28 / 34. Pick the nearest step;
+     do not add sizes. */
+  --fs-micro: 0.6875rem;   /* 11px  captions, badges */
+  --fs-label: 0.75rem;     /* 12px  labels, controls */
+  --fs-body: 0.8125rem;    /* 13px  body (base) */
+  --fs-emph: 0.875rem;     /* 14px  emphasised body, nav */
+  --fs-section: 1rem;      /* 16px  section headings */
+  --fs-title: 1.25rem;     /* 20px  page titles, metric values */
+  --fs-hero: 1.75rem;      /* 28px  dominant metric */
+  --fs-hero-lg: 2.125rem;  /* 34px  */
   --fw-body: 400;
   --fw-label: 500;
   --fw-head: 600;
   --fw-hero: 700;
   --lh-prose: 1.45;
   --lh-dense: 1.2;
+  --tracking-caps: 0.06em; /* uppercase micro-labels */
+
+  /* Spacing: 4px base. */
+  --sp-0: 0;
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
+  --sp-5: 20px;
   --sp-6: 24px;
   --sp-8: 32px;
+  --sp-10: 40px;
   --sp-12: 48px;
-  --radius-panel: 4px;
-  --radius-input: 3px;
-  --radius-chip: 2px;
-  --border: 1px solid var(--hairline);
-  --border-strong: 1px solid var(--hairline-strong);
-  --panel: var(--border);
-  --shadow-overlay: 0 8px 32px rgba(0,0,0,0.5);
+  --sp-16: 64px;
+
+  /* Radius. Sharp family: 0 / 2 / 3 / 4 / pill. Legacy names alias the scale. */
+  --radius-none: 0;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-pill: 999px;
+  --radius-round: 50%;
+  --radius-chip: var(--radius-sm);
+  --radius-input: var(--radius-md);
+  --radius-panel: var(--radius-lg);
+
+  /* Sizing. Controls sit on the 4px grid; --ctl-touch is the 44px target. */
+  --icon-sm: 16px;
+  --icon-md: 20px;
+  --ctl-sm: 28px;
+  --ctl-md: 32px;
+  --ctl-touch: 44px;
+  --chrome-h: 56px;        /* ticker height, rail offset, mobile tab bar */
   --row-h: 28px;
+
+  /* Motion. 90-140ms for hover/press, 220ms enter/exit, 360ms is the ceiling.
+     --ease is the legacy name for ease-out. All of it collapses under
+     prefers-reduced-motion (see bottom of file). */
   --dur-instant: 90ms;
   --dur-quick: 140ms;
   --dur-settle: 220ms;
   --dur-sweep: 360ms;
   --ease: cubic-bezier(0.2,0.8,0.2,1);
+  --ease-out: var(--ease);
+  --ease-in: cubic-bezier(0.4,0,1,1);
+
+  /* State layers: how much a surface shifts on hover / press. */
+  --opacity-disabled: 0.55;
+}
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
 }
 
 [data-density="comfortable"] {
@@ -149,7 +269,7 @@ a {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-ring);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -166,9 +286,66 @@ a {
 }
 
 .table-scroll {
+  position: relative; /* containing block for the visually-hidden labels inside */
   overflow-x: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: 1ms !important; }
+}
+
+/* One control family for the Jobs page: quick-view presets, Views, Filters, Clear and the failure
+   groups all read from these tokens, so they look like one set. 44px on phones. */
+.ctl {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--ctl-md);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-input);
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ctl:hover:not(:disabled) {
+  border-color: var(--text-muted);
+}
+
+.ctl:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* SELECTED is a tint with an inset edge and a heavier word; the solid accent fill is only the primary action.
+   (Two solid blue selected states beside one primary button read as three primary actions.) */
+.ctl[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-raised));
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--fg-primary);
+  font-weight: var(--fw-head);
+}
+
+.ctl-badge {
+  min-width: 20px;
+  padding: 0 var(--sp-1);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--fs-micro);
+  line-height: 20px;
+  text-align: center;
+}
+
+@media (max-width: 639px) {
+  .ctl {
+    min-height: var(--ctl-touch);
+  }
 }

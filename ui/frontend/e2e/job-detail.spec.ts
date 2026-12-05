@@ -7,12 +7,12 @@ test.describe('Job Detail', () => {
     await page.waitForSelector('.job-detail .header', { timeout: 10000 })
 
     // Header shows job type and status
-    await expect(page.locator('.header h2')).toHaveText('GenerateReport')
+    await expect(page.locator('.header').getByRole('heading', { level: 1 })).toHaveText('GenerateReport')
     await expect(page.locator('.header .status')).toHaveText('completed')
 
-    // Meta section shows ID, Queue, Priority, Attempts
-    const meta = page.locator('.meta')
-    await expect(meta).toContainText(JOBS.COMPLETED_1)
+    // The id is shown once, in the header (it is no longer repeated in Metadata); Metadata keeps Queue, Priority, Attempts.
+    await expect(page.locator('.header-id')).toContainText(JOBS.COMPLETED_1)
+    await expect(page.locator('.meta')).toContainText('emails')
   })
 
   test('shows timestamps', async ({ page }) => {
@@ -33,7 +33,7 @@ test.describe('Job Detail', () => {
 
     const checkpoints = page.locator('.checkpoints')
     await expect(checkpoints).toBeVisible()
-    await expect(checkpoints.locator('h4')).toHaveText('Checkpoints')
+    await expect(checkpoints.getByRole('heading', { level: 2 })).toHaveText('Checkpoints')
 
     // Should have 2 checkpoint rows
     const rows = checkpoints.locator('tbody tr')
@@ -48,7 +48,7 @@ test.describe('Job Detail', () => {
     await expect(page.locator('.header .status')).toHaveText('failed')
     const errorBox = page.locator('.error-box')
     await expect(errorBox).toBeVisible()
-    await expect(errorBox.locator('h4')).toHaveText('Last Error')
+    await expect(errorBox.getByRole('heading', { level: 2 })).toHaveText('Last Error')
     await expect(errorBox.locator('pre')).toContainText('connection timeout')
     // A plain failed job (no dead_lettered_at) shows no dead-letter panel.
     await expect(page.locator('.dead-letter-box')).toHaveCount(0)
@@ -87,10 +87,12 @@ test.describe('Job Detail', () => {
 
   test('back link navigates to jobs list', async ({ page }) => {
     await page.goto(`/#/jobs/${JOBS.COMPLETED_1}`)
-    await page.waitForSelector('.back-link', { timeout: 10000 })
+    const jobsCrumb = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Jobs' })
+    await expect(jobsCrumb).toBeVisible({ timeout: 10000 })
 
-    await page.locator('.back-link').click()
-    await expect(page).toHaveURL(/#\/jobs$/)
+    await jobsCrumb.click()
+    // A bare #/jobs opens on the triage default while anything has failed (I3), so either form is the list.
+    await expect(page).toHaveURL(/#\/jobs(\?(status=attention|all=1))?$/)
   })
 
   test('delete button navigates back to jobs', async ({ page }) => {
@@ -104,7 +106,8 @@ test.describe('Job Detail', () => {
     await expect(dialog).toContainText('Permanently deletes job')
     await dialog.getByRole('textbox').fill('DELETE')
     await dialog.getByRole('button', { name: 'Delete job' }).click()
-    await expect(page).toHaveURL(/#\/jobs$/)
+    // A bare #/jobs opens on Needs attention while anything has failed (I3), so the list may rewrite it.
+    await expect(page).toHaveURL(/#\/jobs(\?(status=attention|all=1))?$/)
   })
 
   test('cancel dialog explains cooperative cancellation', async ({ page }) => {
@@ -130,7 +133,7 @@ test.describe('Job Detail', () => {
     // A dedicated dead-letter panel shows the reason.
     const dlBox = page.locator('.dead-letter-box')
     await expect(dlBox).toBeVisible()
-    await expect(dlBox.locator('h4')).toHaveText('Dead-letter')
+    await expect(dlBox.getByRole('heading', { level: 2 })).toHaveText('Dead-letter')
     await expect(dlBox.locator('pre')).toContainText('max retries exhausted')
 
     // Cancel is for running jobs only; a terminal dead-lettered job must not show it.
@@ -180,7 +183,10 @@ test.describe('Job Detail', () => {
   test('metadata has copy button for job id', async ({ page }) => {
     await page.goto(`/#/jobs/${JOBS.COMPLETED_1}`)
     await page.waitForSelector('.meta', { timeout: 10000 })
-    await expect(page.locator('.meta-item', { hasText: 'ID' }).getByRole('button', { name: 'Copy' })).toBeVisible()
+    // The id and its Copy live in the header only (see the Metadata card: no ID row).
+    await expect(page.locator('.meta .meta-item').filter({ has: page.getByText('ID', { exact: true }) })).toHaveCount(0)
+    await expect(page.locator('.meta .meta-item')).not.toHaveCount(0)
+    await expect(page.locator('.header-id').getByRole('button', { name: 'Copy job id' })).toBeVisible()
   })
 
   test('running job shows running completion indicator', async ({ page }) => {
@@ -252,7 +258,7 @@ test.describe('Job Detail', () => {
 
   test('not found job shows empty state', async ({ page }) => {
     await page.goto('/#/jobs/not-found')
-    await expect(page.locator('.empty')).toContainText('Job unavailable')
+    await expect(page.locator('.empty')).toContainText('No job has this id')
   })
 
   test('workflow completed child shows workflow section', async ({ page }) => {
