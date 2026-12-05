@@ -4,8 +4,26 @@ async function computedColor(locator: Locator) {
   return locator.evaluate((element: Element) => getComputedStyle(element).color)
 }
 
+// I5: the status census is one grouped strip of links (.stat-cell), not eleven cards.
+// A design token as the browser computes it, so a test compares with the token and not a literal rgb().
+async function tokenColor(page: Page, name: string) {
+  return page.evaluate((n) => {
+    const probe = document.createElement('i')
+    probe.style.color = `var(${n})`
+    document.body.append(probe)
+    const color = getComputedStyle(probe).color
+    probe.remove()
+    return color
+  }, name)
+}
+
 function metricCard(page: Page, label: string) {
-  return page.locator('.stats-grid .metric-card').filter({ hasText: label })
+  return page.locator('.stats-grid .stat-cell').filter({ hasText: label })
+}
+
+// The verdict row (I5): Failed, Fleet fail rate, Oldest pending, Active workers, Open work.
+function opsCell(page: Page, label: string) {
+  return page.locator('.ops-row .ops-cell').filter({ hasText: label })
 }
 
 async function routeZeroFailedStats(page: Page) {
@@ -51,9 +69,10 @@ test.describe('Dashboard', () => {
   test('shows stat cards', async ({ page }) => {
     const statsGrid = page.locator('.stats-grid')
     await expect(statsGrid).toBeVisible()
-    // Failed, Pending, Running, Completed, Retrying, Waiting, Paused, Cancelled, Active workers.
-    const cards = statsGrid.locator('.card')
-    await expect(cards).toHaveCount(9)
+    // Failed, Pending, Running, Completed, Retrying, Waiting, Paused, Cancelled (Active workers moved to the verdict row).
+    const cards = statsGrid.locator('.stat-cell')
+    await expect(cards).toHaveCount(8)
+    await expect(page.locator('.ops-row .ops-cell')).toHaveCount(5)
   })
 
   test('stat cards show non-zero values', async ({ page }) => {
@@ -66,7 +85,7 @@ test.describe('Dashboard', () => {
     await expect(grid.getByText('Waiting')).toBeVisible()
     await expect(grid.getByText('Paused')).toBeVisible()
     await expect(grid.getByText('Cancelled')).toBeVisible()
-    await expect(grid.getByText('Active workers')).toBeVisible()
+    await expect(page.locator('.ops-row').getByText('Active workers')).toBeVisible()
   })
 
   test('queues table shows queues', async ({ page }) => {
@@ -140,7 +159,7 @@ test.describe('Dashboard', () => {
   })
 
   test('failure-rate value is marked dangerous when seeded failures exist', async ({ page }) => {
-    await expect(page.locator('.ops-cell', { hasText: 'Failure rate' }).locator('strong')).toHaveClass(/danger/)
+    await expect(page.locator('.ops-cell', { hasText: 'Fleet fail rate' }).locator('strong')).toHaveClass(/danger/)
   })
 
   test('dark failure colors follow the dashboard contract', async ({ page }) => {
@@ -150,7 +169,7 @@ test.describe('Dashboard', () => {
     await page.waitForSelector('.stats-grid', { timeout: 15000 })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 
-    const failureRate = page.locator('.ops-cell', { hasText: 'Failure rate' }).locator('strong.danger')
+    const failureRate = page.locator('.ops-cell', { hasText: 'Fleet fail rate' }).locator('strong.danger')
     const failedCell = page.locator('.queues-table tr.clickable', { hasText: 'default' }).locator('td.has-failures')
     const zeroFailedCell = page.locator('.queues-table tr.clickable', { hasText: 'emails' }).locator('td.failed-cell')
 
@@ -161,7 +180,10 @@ test.describe('Dashboard', () => {
 
     expect(await computedColor(failureRate)).toBe('rgb(255, 92, 92)')
     expect(await computedColor(failedCell)).toBe('rgb(255, 92, 92)')
-    expect(await computedColor(zeroFailedCell)).toBe('rgb(230, 234, 242)')
+    // A zero steps back (I5): the quiet text colour (the token, not a pinned rgb), never the danger colour and never full-strength.
+    expect(await computedColor(zeroFailedCell)).toBe(await tokenColor(page, '--fg-secondary'))
+    expect(await computedColor(zeroFailedCell)).not.toBe(await tokenColor(page, '--fg-primary'))
+    expect(await computedColor(zeroFailedCell)).not.toBe(await computedColor(failedCell))
   })
 
   test('healthy stats response leaves failed card non-dominant', async ({ page }) => {
@@ -170,11 +192,16 @@ test.describe('Dashboard', () => {
     await page.waitForSelector('.stats-grid', { timeout: 15000 })
 
     const failedCard = metricCard(page, 'Failed')
-    const failedValue = failedCard.locator('.metric-value')
-    const normalValue = metricCard(page, 'Pending').locator('.metric-value')
-    await expect(failedCard.locator('.metric-value')).toHaveText('0')
+    const failedValue = failedCard.locator('.stat-value')
+    const normalValue = metricCard(page, 'Pending').locator('.stat-value')
+    await expect(failedCard.locator('.stat-value')).toHaveText('0')
     await expect(failedCard).not.toHaveClass(/danger/)
-    expect(await computedColor(failedValue)).toBe(await computedColor(normalValue))
+    // A zero is quiet (I5): it is not the danger colour, and it is the same quiet colour as every other zero.
+    expect(await computedColor(failedValue)).not.toBe('rgb(255, 92, 92)')
+    expect(await computedColor(failedValue)).toBe(await computedColor(metricCard(page, 'Retrying').locator('.stat-value')))
+    // ...and a zero is NOT the colour of a non-zero count (Pending has some).
+    await expect(normalValue).not.toHaveText('0')
+    expect(await computedColor(failedValue)).not.toBe(await computedColor(normalValue))
     await expect(failedValue).toHaveCSS('font-size', await normalValue.evaluate(element => getComputedStyle(element).fontSize))
   })
 
@@ -187,7 +214,7 @@ test.describe('Dashboard', () => {
   })
 
   test('active workers card shows live lock holders', async ({ page }) => {
-    await expect(metricCard(page, 'Active workers').locator('.metric-value')).toHaveText('2')
+    await expect(opsCell(page, 'Active workers').locator('strong')).toHaveText('2')
   })
 
   test('top queues sort by live backlog before failures', async ({ page }) => {
@@ -211,13 +238,15 @@ test.describe('Dashboard', () => {
   })
 
   test('ops row shows oldest pending age', async ({ page }) => {
-    const cell = page.locator('.ops-cell', { hasText: 'Oldest pending age' })
+    const cell = opsCell(page, 'Oldest pending')
     await expect(cell).toBeVisible()
-    await expect(cell.locator('.age-heat')).toContainText('ago')
+    // The same compact age the status strip prints (1h59m, 5m3s, 42s), and the cell says it is an age.
+    await expect(cell.locator('strong')).toHaveText(/^(\d+d|\d+h\d+m|\d+m\d+s|\d+s)$/)
+    await expect(cell).toHaveAccessibleName(/old\. Show pending jobs/)
   })
 
-  test('ops row exposes four operational cells', async ({ page }) => {
-    await expect(page.locator('.ops-row .ops-cell')).toHaveCount(4)
+  test('ops row exposes five operational cells', async ({ page }) => {
+    await expect(page.locator('.ops-row .ops-cell')).toHaveCount(5)
     // Geometry guard: all four cells share ONE grid row at desktop width —
     // a track-count regression once orphaned the 4th cell on its own row.
     const tops = await page.locator('.ops-row .ops-cell').evaluateAll(
@@ -226,12 +255,12 @@ test.describe('Dashboard', () => {
     expect(new Set(tops).size).toBe(1)
   })
 
-  test('ops row shows throughput per minute', async ({ page }) => {
-    await expect(page.locator('.ops-cell', { hasText: 'Throughput/min' }).locator('strong')).not.toHaveText('')
+  test('throughput per minute is shown with the chart it describes', async ({ page }) => {
+    await expect(page.locator('.chart-section .throughput-rate strong')).not.toHaveText('')
   })
 
   test('ops row shows total backlog', async ({ page }) => {
-    await expect(page.locator('.ops-cell', { hasText: 'Total backlog' }).locator('strong')).not.toHaveText('0')
+    await expect(opsCell(page, 'Open work').locator('strong')).not.toHaveText('0')
   })
 
   test('dashboard stat cards include retrying waiting and cancelled totals', async ({ page }) => {
@@ -239,9 +268,9 @@ test.describe('Dashboard', () => {
     await page.reload()
     await page.waitForSelector('.stats-grid', { timeout: 15000 })
 
-    await expect(metricCard(page, 'Retrying').locator('.metric-value')).toHaveText('1')
-    await expect(metricCard(page, 'Waiting').locator('.metric-value')).toHaveText('2')
-    await expect(metricCard(page, 'Cancelled').locator('.metric-value')).toHaveText('1')
+    await expect(metricCard(page, 'Retrying').locator('.stat-value')).toHaveText('1')
+    await expect(metricCard(page, 'Waiting').locator('.stat-value')).toHaveText('2')
+    await expect(metricCard(page, 'Cancelled').locator('.stat-value')).toHaveText('1')
   })
 
   test('throughput chart completed line has non-trivial geometry', async ({ page }) => {
@@ -265,8 +294,11 @@ test.describe('Dashboard', () => {
     await expect(page.locator('.area-chart svg')).toHaveAttribute('aria-label', 'Completed and failed jobs over 1h')
   })
 
-  test('throughput chart caption shows update time', async ({ page }) => {
-    await expect(page.locator('.area-chart .caption')).toContainText('last updated')
+  test('throughput chart reads in minutes from now, and does not repeat the header\'s "updated" time', async ({ page }) => {
+    // I5: a 1h window is "N min ago ... now"; the "last updated <date>" footer duplicated the app bar and is gone.
+    await expect(page.locator('.area-chart .caption')).toHaveCount(0)
+    await expect(page.locator('.area-chart .axis-label').first()).toHaveText(/^\d+ min ago$/)
+    await expect(page.locator('.area-chart .axis-label.end')).toHaveText('now')
   })
 
   test('throughput chart hidden table mirrors chart data', async ({ page }) => {
@@ -284,14 +316,14 @@ test.describe('Dashboard', () => {
     await expect(page.locator('.area-chart svg')).toHaveAttribute('aria-label', 'Completed and failed jobs over 7d')
   })
 
-  test('active workers card has explanatory title', async ({ page }) => {
-    await expect(metricCard(page, 'Active workers')).toHaveAttribute('title', /workers currently holding running jobs/)
+  test('active workers cell has explanatory title', async ({ page }) => {
+    await expect(opsCell(page, 'Active workers')).toHaveAttribute('title', /orkers currently holding running jobs/)
   })
 
   test('top queues table has expected headers', async ({ page }) => {
     const header = page.locator('.top-queues thead')
     await expect(header).toContainText('Queue')
-    await expect(header).toContainText('Backlog')
+    await expect(header).toContainText('Open work')
     await expect(header).toContainText('Failed')
     await expect(header).toContainText('Throughput')
   })
@@ -328,24 +360,24 @@ test.describe('Dashboard', () => {
     await expect(page.locator('.chart-section h2')).toHaveText('Throughput - default')
   })
 
-  test('stat card values use metric-value class', async ({ page }) => {
-    await expect(page.locator('.stats-grid .metric-value')).toHaveCount(9)
+  test('stat cell values use stat-value class', async ({ page }) => {
+    await expect(page.locator('.stats-grid .stat-value')).toHaveCount(8)
   })
 
   test('pending card shows a count', async ({ page }) => {
-    await expect(metricCard(page, 'Pending').locator('.metric-value')).not.toHaveText('')
+    await expect(metricCard(page, 'Pending').locator('.stat-value')).not.toHaveText('')
   })
 
   test('running card shows a count', async ({ page }) => {
-    await expect(metricCard(page, 'Running').locator('.metric-value')).not.toHaveText('')
+    await expect(metricCard(page, 'Running').locator('.stat-value')).not.toHaveText('')
   })
 
   test('completed card shows a count', async ({ page }) => {
-    await expect(metricCard(page, 'Completed').locator('.metric-value')).not.toHaveText('')
+    await expect(metricCard(page, 'Completed').locator('.stat-value')).not.toHaveText('')
   })
 
   test('paused card shows a count', async ({ page }) => {
-    await expect(metricCard(page, 'Paused').locator('.metric-value')).not.toHaveText('')
+    await expect(metricCard(page, 'Paused').locator('.stat-value')).not.toHaveText('')
   })
 
   test('chart heading starts on all queues', async ({ page }) => {

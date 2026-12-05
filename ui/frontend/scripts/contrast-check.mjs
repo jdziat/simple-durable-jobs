@@ -175,6 +175,11 @@ pairs.push(['--placeholder', '--input-bg', TEXT, 'placeholder on input backgroun
 pairs.push(['--text', '--input-bg', TEXT, 'input value on input background'])
 pairs.push(['--input-border', '--input-bg', UI, 'input border vs input background (non-text)'])
 
+// Loading placeholders (skeletons) must be visible against the page and the raised surface they sit on.
+const SKELETON = 1.5
+pairs.push(['--skeleton', '--bg-base', SKELETON, 'loading placeholder vs page (non-text)'])
+pairs.push(['--skeleton', '--bg-raised', SKELETON, 'loading placeholder vs raised surface (non-text)'])
+
 // Shell: active nav tile (NavRail.svelte) and status chips (ShellStatus.svelte).
 const NAV_ACTIVE_FILL = 'color-mix(in srgb, var(--accent) 14%, var(--bg-base))'
 pairs.push(['--accent', '--bg-base', UI, 'active nav bar vs rail surface (non-text)'])

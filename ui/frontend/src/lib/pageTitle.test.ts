@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { formatTitle, jobTitle, notFoundTitle, setDocumentTitle, shortId, titleForPath } from './pageTitle'
+import { formatTitle, jobTitle, loadFailedTitle, notFoundTitle, setDocumentTitle, shortId, titleForPath } from './pageTitle'
 
 describe('pageTitle', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -48,5 +48,10 @@ describe('pageTitle', () => {
     expect(fake.title).toBe('new')
     vi.stubGlobal('document', undefined)
     expect(() => setDocumentTitle('x')).not.toThrow()
+  })
+
+  test('a list whose first load failed says what, in the tab', () => {
+    expect(loadFailedTitle('queues')).toBe("Couldn't load queues · Durable Jobs")
+    expect(loadFailedTitle('the dashboard')).toBe("Couldn't load the dashboard · Durable Jobs")
   })
 })

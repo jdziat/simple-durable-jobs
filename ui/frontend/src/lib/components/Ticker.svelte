@@ -3,11 +3,11 @@
   import EnvPill from './EnvPill.svelte'
   import ShellStatus from './ShellStatus.svelte'
   import { icons } from '../icons'
-  import { absolute, relative } from '../time'
+  import { absolute } from '../time'
   import { density, toggleDensity } from '../stores/density.svelte'
   import { theme, toggleTheme } from '../stores/theme.svelte'
-  import { lastUpdated, polling } from '../stores/stats.svelte'
-  import { POLL_INTERVAL_MS, STALE_AFTER_MS, formatAge } from '../statusStrip'
+  import { error as statsError, lastUpdated, polling } from '../stores/stats.svelte'
+  import { POLL_INTERVAL_MS, formatAge, isStale } from '../statusStrip'
   import { liveEvents } from '../stores/liveEvents.svelte'
 
   const appName = import.meta.env.VITE_APP_NAME ?? 'Durable Jobs'
@@ -17,16 +17,22 @@
   let now = $state(Date.now())
   let clock: ReturnType<typeof setInterval> | null = null
   let ageMs = $derived(lastUpdated.value > 0 ? now - lastUpdated.value : Number.POSITIVE_INFINITY)
-  let stale = $derived(ageMs > STALE_AFTER_MS)
+  // Before the first answer there is nothing to be stale about: a neutral "Connecting", not a red "awaiting update".
+  // (A first load that FAILED is not connecting: it keeps the plain "no data yet" in the stale colours.)
+  let connecting = $derived(lastUpdated.value === 0 && statsError.value === null)
+  // The SAME rule as the status strip's chip (statusStrip.isStale: a failed poll, or older than 3 polls), so the
+  // heartbeat and the "Stale 8s" chip can never disagree about whether the data is stale.
+  let stale = $derived(!connecting && isStale({ error: statsError.value !== null, lastUpdated: lastUpdated.value }, now))
   let paused = $derived(liveEvents.paused)
-  let heartbeatText = $derived(paused ? `lists frozen at ${absolute(liveEvents.pausedAt)}` : lastUpdated.value > 0 ? `${stale ? 'last update' : 'updated'} ${relative(lastUpdated.value).replace(' ago', '')} ago` : 'awaiting update')
+  let heartbeatText = $derived(paused ? `lists frozen at ${absolute(liveEvents.pausedAt)}` : stale && lastUpdated.value > 0 ? '' : lastUpdated.value > 0 ? `${stale ? 'last update' : 'updated'} ${formatAge(Math.max(0, ageMs))} ago` : connecting ? 'connecting' : 'no data yet')
   let liveMode = $derived(liveEvents.mode)
   // The visible word names the state; the accessible name STARTS with that exact
   // word (WCAG 2.5.3) and then says what a click does. The name changes with the
   // state, so there is no aria-pressed: a pressed state plus a changing name would
   // be announced twice.
   let liveWord = $derived(
-    liveMode === 'live' ? 'Live'
+    connecting && liveMode !== 'paused' ? 'Connecting'
+      : liveMode === 'live' ? 'Live'
       : liveMode === 'polling' ? `Polling ${POLL_INTERVAL_MS / 1000}s`
         : liveMode === 'paused' ? 'Lists paused'
           : 'Reconnecting',
@@ -45,6 +51,8 @@
   // "0s").
   let compactAge = $derived(
     paused ? 'frozen'
+      : connecting ? '…'
+      : stale && lastUpdated.value > 0 ? ''
       : lastUpdated.value === 0 ? '\u2013'
         : liveMode === 'live' ? formatAge(ageMs)
           : `last ${formatAge(Math.max(ageMs, 1000))}`,
@@ -103,7 +111,7 @@
       <span class="version">{version}</span>
     {/if}
     <span class="clock"><span class="ticker-label">Local</span> {clockText}</span>
-    <span class:stale class:degraded={liveMode !== 'live'} class:polling={polling.value} class="heartbeat" aria-live={stale ? 'polite' : 'off'}>
+    <span class:stale class:degraded={liveMode !== 'live' && !connecting} class:polling={polling.value} class="heartbeat" aria-live={stale ? 'polite' : 'off'}>
       <span class="heartbeat-line"></span>
       <span class="heartbeat-dot"></span>
       <span class="heartbeat-age" aria-hidden="true">{compactAge}</span>

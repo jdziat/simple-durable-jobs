@@ -5,11 +5,14 @@
     value,
     onChange,
     disabled = false,
+    label,
   }: {
     options: Option[]
     value: string
     onChange: (value: string) => void
     disabled?: boolean
+    /** Accessible name of the group ("Throughput period"). */
+    label?: string
   } = $props()
 
   let buttons = $state<HTMLButtonElement[]>([])
@@ -29,7 +32,7 @@
   }
 </script>
 
-<div class="segmented-control period-selector" role="radiogroup">
+<div class="segmented-control period-selector" role="radiogroup" aria-label={label}>
   {#each normalized as option, index}
     <button
       bind:this={buttons[index]}

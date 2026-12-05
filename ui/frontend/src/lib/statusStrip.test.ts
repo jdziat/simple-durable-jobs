@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { deriveStatusStrip, formatAge, isStale, POLL_INTERVAL_MS, STALE_AFTER_MS, type StatusHealth } from './statusStrip'
+import { deriveStatusStrip, failureRateTitle, FAILURE_RATE_NOTE, formatAge, isStale, staleChipText, POLL_INTERVAL_MS, STALE_AFTER_MS, type StatusHealth } from './statusStrip'
 import { AGE_DANGER_AFTER_SEC, AGE_WARN_AFTER_SEC, ageHeatLevel } from './ageHeat'
 import type { StatsSnapshot } from './stores/stats.svelte'
 
@@ -40,14 +40,14 @@ describe('deriveStatusStrip', () => {
   test('failure rate only appears with failures and its title says what it measures', () => {
     expect(deriveStatusStrip(snap({ totalCompleted: 50 }), NOW, FRESH).chips).toHaveLength(0)
     const rate = deriveStatusStrip(snap({ totalFailed: 7, totalCompleted: 93 }), NOW, FRESH).chips.find(c => c.id === 'failure-rate')
-    expect(rate?.label).toBe('7.00% failure rate')
-    expect(rate?.short).toBe('7.00% fail')
+    expect(rate?.label).toBe('7.00% fleet fail rate · lifetime')
+    expect(rate?.short).toBe('7.00% fail rate')
     expect(rate?.title).toBe('Lifetime failed / total: 7 of 100 finished jobs (completed + failed + cancelled)')
   })
 
   test('failure rate counts cancelled as finished and uses one decimal at 10%+', () => {
     const rate = deriveStatusStrip(snap({ totalFailed: 20, totalCompleted: 60, totalCancelled: 20 }), NOW, FRESH).chips.find(c => c.id === 'failure-rate')
-    expect(rate?.short).toBe('20.0% fail')
+    expect(rate?.short).toBe('20.0% fail rate')
   })
 
   test('oldest pending severity is exactly ageHeatLevel: neutral, amber, red', () => {
@@ -66,7 +66,7 @@ describe('deriveStatusStrip', () => {
   test('oldest pending formats hours and minutes, keeps "old", and links to queues', () => {
     const chip = deriveStatusStrip(snap({ oldestPendingAt: NOW - (3600 + 59 * 60) * 1000 }), NOW, FRESH).chips[0]
     expect(chip.label).toBe('oldest pending 1h59m')
-    expect(chip.short).toBe('1h59m old')
+    expect(chip.short).toBe('oldest 1h59m')
     expect(chip.name).toContain('1h59m')
   })
 
@@ -166,5 +166,22 @@ describe('stale data is never presented as current', () => {
 describe('formatAge', () => {
   test.each([[42_000, '42s'], [303_000, '5m3s'], [7_140_000, '1h59m'], [3 * 86_400_000, '3d'], [-5, '0s']])('%d -> %s', (ms, out) => {
     expect(formatAge(ms)).toBe(out)
+  })
+})
+
+describe('the header chip while stale', () => {
+  test('one compact chip: "Stale" and how long, in the same compact age as the other chips', () => {
+    expect(staleChipText(8000)).toBe('Stale 8s')
+    expect(staleChipText(125_000)).toBe('Stale 2m5s')
+    expect(staleChipText(0)).toBe('Stale')
+  })
+
+  test('the title helper builds that same sentence for any queue', () => {
+    expect(failureRateTitle(3, 1200)).toBe('Lifetime failed / total: 3 of 1,200 finished jobs (completed + failed + cancelled)')
+  })
+
+  test('the failure-rate note says lifetime and names the denominator', () => {
+    expect(FAILURE_RATE_NOTE).toContain('Lifetime')
+    expect(FAILURE_RATE_NOTE).toContain('completed + failed + cancelled')
   })
 })

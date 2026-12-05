@@ -19,6 +19,11 @@ export const JOBS: Noun = { loading: 'loading jobs', see: 'see these jobs', reje
 export const JOB: Noun = { loading: 'loading this job', see: 'see this job', rejected: 'The server did not accept this job id.' }
 export const WORKFLOW: Noun = { loading: 'loading this workflow', see: 'see this workflow', rejected: 'The server did not accept this workflow id.' }
 
+export const DASHBOARD: Noun = { loading: 'loading the dashboard', see: 'see the dashboard', rejected: 'The server did not accept this request.' }
+export const QUEUES: Noun = { loading: 'loading queues', see: 'see queues', rejected: 'The server did not accept this request.' }
+export const SCHEDULES: Noun = { loading: 'loading schedules', see: 'see schedules', rejected: 'The server did not accept this request.' }
+export const WORKFLOWS: Noun = { loading: 'loading workflows', see: 'see workflows', rejected: 'The server did not accept this filter. Clear it and try again.' }
+
 const BY_CODE: Record<string, string> = {
   internal: 'The server hit an error while loading jobs.',
   unavailable: 'The server is unavailable right now.',

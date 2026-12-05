@@ -37,9 +37,6 @@
   // Left gutter grows with the widest tick label (monospace ~7px/char) so large counts are never clipped.
   let left = $derived(Math.max(44, 14 + 7 * Math.max(...ticks.map(t => fmtTick(t).length))))
   let empty = $derived(count === 0 || values.every(v => v.completed === 0 && v.failed === 0))
-  // Explicit component options: combining dateStyle/timeStyle shortcuts with
-  // timeZoneName is illegal per ECMA-402 and throws TypeError in V8/Firefox.
-  let updated = $derived(new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }).format(new Date()))
 
   // Smallest 1/2/5 x 10^n step that is at least `raw`, floored at 1 job.
   function niceStep(raw: number): number {
@@ -99,6 +96,12 @@
   let compact = $derived(width < 640)
   let axis = $derived.by(() => {
     if (count === 0) return { start: '', end: '' }
+    // A one-hour window reads in minutes from the present: "58 min ago ... now", not two clock times that
+    // have to be subtracted from the header's clock.
+    if (period === '1h' && times && times.length > 1) {
+      const span = Math.max(1, Math.round((times[times.length - 1] - times[0]) / 60_000))
+      return { start: `${span} min ago`, end: 'now' }
+    }
     const room = width - left - right
     const start = tiers(0)
     const end = tiers(count - 1)
@@ -151,6 +154,11 @@
       <circle class="completed-dot" cx={x(0)} cy={y(values[0].completed)} r="3" />
       <circle class="failed-dot" cx={x(0)} cy={y(values[0].failed)} r="3" />
     {/if}
+    {#if count > 1}
+      <!-- The right edge IS the present: a marker says so, so a spike left of it reads as history, not as now. -->
+      <line class="now-line" x1={x(count - 1)} x2={x(count - 1)} y1={top} y2={height - bottom} aria-hidden="true" />
+      <text class="now-label" x={x(count - 1) - 4} y={top + 10} text-anchor="end" aria-hidden="true">now</text>
+    {/if}
     {#if values.length > 0}
       <text class="axis-label" x={left} y={height - 14}>{axis.start}</text>
       {#if axis.end}<text class="axis-label end" x={width - right} y={height - 14}>{axis.end}</text>{/if}
@@ -167,9 +175,11 @@
       Failed
     </span>
   </div>
-  <div class="caption">last updated {updated}</div>
   {#if !empty}
-  <table class="visually-hidden">
+  <!-- The wrapper is what is visually hidden: a TABLE ignores the 1px box, so on the table itself it stayed
+       ~1300px tall and stretched the page by that much below the last section. -->
+  <div class="visually-hidden">
+  <table>
     <caption>Chart data</caption>
     <thead><tr><th>time</th><th>completed</th><th>failed</th></tr></thead>
     <tbody>
@@ -178,6 +188,7 @@
       {/each}
     </tbody>
   </table>
+  </div>
   {/if}
 </div>
 
@@ -197,18 +208,29 @@
     box-shadow: inset 0 1px 0 var(--inset-sheen);
   }
 
+  .now-line {
+    stroke: var(--fg-muted);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+
+  .now-label {
+    fill: var(--fg-secondary);
+    font-family: var(--font-mono);
+    font-size: var(--fs-micro);
+  }
+
   .grid {
     stroke: var(--hairline);
     stroke-width: 1;
   }
 
   .tick,
-  .axis-label,
-  .caption {
+  .axis-label {
     fill: var(--fg-secondary);
     color: var(--fg-secondary);
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: var(--fs-micro);
     font-feature-settings: var(--num);
   }
 
@@ -292,15 +314,5 @@
 
   .swatch-failed {
     border-top: 2px dashed var(--sig-danger);
-  }
-
-  .caption {
-    justify-self: end;
-  }
-
-  div.caption {
-    min-width: 0;
-    max-width: 100%;
-    overflow-wrap: anywhere;
   }
 </style>

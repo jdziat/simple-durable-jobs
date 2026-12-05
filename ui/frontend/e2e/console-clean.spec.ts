@@ -24,6 +24,14 @@ const ROUTES: [string, string][] = [
   ['job detail of a workflow child (timeline)', `/#/jobs/${JOBS.WORKFLOW_CHILD_1}`],
   ['dead-lettered job detail', `/#/jobs/${JOBS.DEADLETTERED_1}`],
   ['workflow opened from a child id', `/#/workflows/${JOBS.WORKFLOW_CHILD_2}`],
+  // I5: the four list routes with their URL state, which is where a bad parse or an unfilterable query would show up.
+  ['queues filtered and sorted', '/#/queues?q=emails&sort=failed%3Adesc'],
+  ['queues malformed query', '/#/queues?sort=nope%3Aup&q=%00'],
+  ['scheduled filtered and sorted', '/#/scheduled?name=clean&health=attention&sort=name%3Adesc'],
+  ['scheduled malformed query', '/#/scheduled?health=zzz&sort=what'],
+  ['workflows filtered', '/#/workflows?status=failed&sort=newest&q=batch'],
+  ['workflows second page', '/#/workflows?page=2'],
+  ['workflows malformed query', '/#/workflows?status=nope&page=-4&sort=up'],
 ]
 
 function watch(page: Page) {

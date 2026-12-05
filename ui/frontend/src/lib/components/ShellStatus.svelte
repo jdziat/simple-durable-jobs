@@ -1,6 +1,6 @@
 <script lang="ts">
   import { icons } from '../icons'
-  import { deriveStatusStrip, formatAge } from '../statusStrip'
+  import { deriveStatusStrip, formatAge, staleChipText } from '../statusStrip'
   import { error, lastUpdated, stats } from '../stores/stats.svelte'
 
   let { now }: { now: number } = $props()
@@ -17,9 +17,23 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons.check} /></svg>
         <span>All clear</span>
       </span>
+    {:else if strip.state === 'stale'}
+      <!-- ONE compact chip: the page's own banner carries the sentence, and the last-known figures stay
+           out of the header, so nothing here can be mistaken for current. -->
+      <span
+        class="chip stale"
+        data-chip="stale"
+        data-testid="shell-stale"
+        role="status"
+        aria-label={strip.staleForMs > 0 ? `Data stale, last update ${formatAge(strip.staleForMs)} ago` : 'Data stale'}
+        title={`Last-known: ${strip.chips.map((c) => c.label).join(', ') || 'nothing flagged'}`}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons.schedule} /></svg>
+        <span aria-hidden="true">{staleChipText(strip.staleForMs)}</span>
+      </span>
     {:else}
       {#each strip.chips as chip (chip.id)}
-        <a class="chip {chip.tone}" class:stale={chip.stale} href={chip.href} aria-label={chip.name} title={chip.title} data-chip={chip.id}>
+        <a class="chip {chip.tone}" href={chip.href} aria-label={chip.name} title={chip.title} data-chip={chip.id}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d={chip.tone === 'danger' ? icons.alert : icons.schedule} /></svg>
           {#if chip.short === chip.label}
             <span aria-hidden="true">{chip.label}</span>
@@ -29,11 +43,6 @@
           {/if}
         </a>
       {/each}
-      {#if strip.state === 'stale'}
-        <span class="stale-note" data-testid="shell-stale">
-          {strip.staleForMs > 0 ? `Data stale, last update ${formatAge(strip.staleForMs)} ago` : 'Data stale'}
-        </span>
-      {/if}
     {/if}
   </div>
 {/if}
@@ -92,12 +101,6 @@
     font-weight: var(--fw-body);
   }
 
-  .stale-note {
-    color: var(--fg-secondary);
-    font-style: italic;
-    white-space: nowrap;
-  }
-
   .chip:hover {
     border-color: var(--chip-fg);
   }
@@ -149,9 +152,6 @@
       display: inline;
     }
 
-    .stale-note {
-      white-space: normal;
-    }
   }
 
   /* Medium widths: drop the secondary rate chip's words before the app name wraps. */

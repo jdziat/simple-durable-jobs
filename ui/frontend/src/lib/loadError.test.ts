@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { failureLine, friendlyError, JOB, stripCode, WORKFLOW } from './loadError'
+import { DASHBOARD, failureLine, friendlyError, JOB, QUEUES, SCHEDULES, stripCode, WORKFLOW, WORKFLOWS } from './loadError'
 
 describe('friendlyError (D14)', () => {
   test.each([
@@ -48,5 +48,25 @@ describe('stripCode and failureLine: no raw RPC codes, no sentence said twice', 
     expect(failureLine('[unavailable] x', JOB)).toBe('The server is unavailable right now.')
     expect(failureLine('[permission_denied] x', JOB)).toBe('You are not allowed to see this job.')
     expect(failureLine('TypeError: Failed to fetch', JOB)).toBe('Cannot reach the server. Check the connection.')
+  })
+})
+
+describe('list pages name what failed to load', () => {
+  test('each page gets its own noun in the same sentence', () => {
+    expect(friendlyError('[internal] x', DASHBOARD).summary).toBe('The server hit an error while loading the dashboard.')
+    expect(friendlyError('[internal] x', QUEUES).summary).toBe('The server hit an error while loading queues.')
+    expect(friendlyError('[internal] x', SCHEDULES).summary).toBe('The server hit an error while loading schedules.')
+    expect(friendlyError('[internal] x', WORKFLOWS).summary).toBe('The server hit an error while loading workflows.')
+    expect(friendlyError('[permission_denied] x', QUEUES).summary).toBe('You are not allowed to see queues.')
+  })
+
+  test('the one-line form drops the tail the heading carries', () => {
+    expect(failureLine('[internal] x', QUEUES)).toBe('The server hit an error.')
+    expect(failureLine('boom', SCHEDULES)).toBe('Something went wrong.')
+  })
+
+  test('a rejected request reads as a filter only where there is one', () => {
+    expect(friendlyError('[invalid_argument] x', WORKFLOWS).summary).toBe('The server did not accept this filter. Clear it and try again.')
+    expect(friendlyError('[invalid_argument] x', DASHBOARD).summary).toBe('The server did not accept this request.')
   })
 })

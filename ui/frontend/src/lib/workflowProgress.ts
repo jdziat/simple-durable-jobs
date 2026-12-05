@@ -66,3 +66,20 @@ export function progressWords(s: Segments): string {
   if (s.other > 0) parts.push(`${s.other} other`)
   return parts.join(', ')
 }
+
+/**
+ * The root job's own outcome, which the child counters cannot show: a root can fail after every child
+ * completed (its own handler errored), and a bar that is 100% green would then claim success. Empty when
+ * the root did not fail.
+ */
+export function rootFailedNote(rootStatus: string, s: Pick<Segments, 'completed' | 'total' | 'failed'>): string {
+  if (rootStatus !== 'failed') return ''
+  if (s.total > 0 && s.completed === s.total && s.failed === 0) return 'Root failed after children completed'
+  return 'Root job failed'
+}
+
+/** progressWords plus the root's failure, so the bar's accessible name never says "completed" for a failed workflow. */
+export function progressWordsWithRoot(s: Segments, rootStatus: string): string {
+  const note = rootFailedNote(rootStatus, s)
+  return note ? `${progressWords(s)}, ${note.toLowerCase()}` : progressWords(s)
+}

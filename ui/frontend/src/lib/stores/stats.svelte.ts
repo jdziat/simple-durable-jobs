@@ -102,6 +102,11 @@ function mapStats(response: Awaited<ReturnType<typeof jobsClient.getStats>>): St
   }
 }
 
+/** Read the stats now (a reader asked: stale data's Reload). Quiet: the figures stay up while it runs. */
+export function reload(): Promise<void> {
+  return resource.refresh({ restart: true })
+}
+
 export function start() {
   consumers += 1
   if (consumers > 1) return

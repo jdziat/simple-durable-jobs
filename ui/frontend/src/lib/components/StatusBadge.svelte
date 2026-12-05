@@ -5,12 +5,15 @@
     status,
     size = 'sm',
     quiet = false,
+    label,
     class: className = '',
   }: {
     status: string
     size?: 'sm' | 'md'
     /** Outline only, for states that are normal (pending): leaves the fill to failures. */
     quiet?: boolean
+    /** Words on the badge when they should differ from the status's own ("Queue paused" for a queue). */
+    label?: string
     class?: string
   } = $props()
 
@@ -26,7 +29,7 @@
   class:dashed={token.dashed}
   class:hatch={token.hatch}
   {style}
->{token.label}</span>
+>{label ?? token.label}</span>
 
 <style>
   .status {

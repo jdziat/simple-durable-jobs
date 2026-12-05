@@ -13,6 +13,7 @@
     onclick,
     describedby,
     title,
+    ariaLabel,
     children,
   }: {
     variant?: 'primary' | 'secondary' | 'ghost' | 'destructive'
@@ -27,6 +28,8 @@
     /** id of the element that explains this button (e.g. why it is disabled). */
     describedby?: string
     title?: string
+    /** Accessible name when the visible word is shorter than what the button acts on ("Pause" for "Pause queue emails"). Must start with the visible text. */
+    ariaLabel?: string
     children?: Snippet
   } = $props()
 </script>
@@ -38,6 +41,7 @@
   disabled={disabled || loading}
   aria-busy={loading}
   aria-describedby={describedby}
+  aria-label={ariaLabel}
   {title}
   {onclick}
 >

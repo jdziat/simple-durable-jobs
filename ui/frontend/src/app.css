@@ -15,6 +15,7 @@
   --bg-raised: #11151F;
   --bg-sunken: #070910;
   --hairline: #1C2230;
+  --skeleton: #444D61;       /* loading placeholders: >= 1.5:1 against the page and raised surfaces */
   --hairline-strong: #2A3142;
   --fg-primary: #E6EAF2;
   --fg-secondary: #9AA4B8;
@@ -62,6 +63,7 @@
   --bg-raised: #FFFFFF;
   --bg-sunken: #EEF1F6;
   --hairline: #E2E6EE;
+  --skeleton: #AEB6C6;
   --hairline-strong: #CDD4E0;
   --fg-primary: #161A22;
   --fg-secondary: #51596B;

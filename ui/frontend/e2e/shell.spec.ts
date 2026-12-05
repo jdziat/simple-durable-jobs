@@ -194,15 +194,22 @@ test.describe('Shell status strip', () => {
     expect(name).toContain(visible)
   })
 
-  test('h1 sits at the same y on list and detail routes', async ({ page }) => {
-    const ys: number[] = []
-    for (const url of ['/', '/#/jobs', '/#/queues', '/#/scheduled', '/#/workflows', `/#/jobs/${JOBS.COMPLETED_1}`]) {
+  test('h1 sits at the same y on every list route; a detail route carries its trail above the title', async ({ page }) => {
+    // I5 D4: a list route has no breadcrumb trail, so its title row starts right under the app bar (no dead band);
+    // a detail route keeps its fixed trail slot above the title (job-detail-gate pins that slot). The y is shared
+    // within each family, and the detail title is always BELOW the list title (the trail is above it).
+    const list: number[] = []
+    for (const url of ['/', '/#/jobs', '/#/queues', '/#/scheduled', '/#/workflows']) {
       await page.goto(url)
       const h1 = page.getByRole('heading', { level: 1 })
       await expect(h1).toBeVisible()
-      ys.push(Math.round((await h1.boundingBox())!.y))
+      list.push(Math.round((await h1.boundingBox())!.y))
     }
-    expect(new Set(ys).size).toBe(1)
+    expect(new Set(list).size).toBe(1)
+    await page.goto(`/#/jobs/${JOBS.COMPLETED_1}`)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    const detail = Math.round((await page.getByRole('heading', { level: 1 }).boundingBox())!.y)
+    expect(detail).toBeGreaterThan(list[0])
   })
 })
 
@@ -298,7 +305,7 @@ test.describe('Shell status strip states', () => {
     expect(rpcs).not.toContain('ListQueues')
   })
 
-  test('after a failed poll the strip says stale, keeps last-known chips de-emphasised and never says All clear', async ({ page }) => {
+  test('after a failed poll the strip shows ONE Stale chip (no problem chips, last-known figures in its title) and never says All clear', async ({ page }) => {
     let calls = 0
     await page.route(url => new URL(url).pathname === '/jobs.v1.JobsService/GetStats', async route => {
       calls += 1
@@ -321,12 +328,16 @@ test.describe('Shell status strip states', () => {
     await expect(strip.locator('[data-chip="failed"]')).toHaveAccessibleName('7 failed jobs. Show failed jobs')
     // The next 5s poll fails.
     await expect(strip).toHaveAttribute('data-state', 'stale', { timeout: 15_000 })
-    await expect(page.getByTestId('shell-stale')).toContainText(/Data stale, last update \d+s ago/)
+    // I5 D2: stale is ONE compact chip ("Stale 8s"), not the last-known chips plus a sentence, so nothing
+    // in the header can be clipped or mistaken for current; the page's own banner carries the sentence.
+    const stale = page.getByTestId('shell-stale')
+    await expect(stale).toHaveText(/^\s*Stale \d+s\s*$/)
+    await expect(stale).toHaveAccessibleName(/Data stale, last update \d+s ago/)
     await expect(strip).not.toContainText('All clear')
-    const failed = strip.locator('[data-chip="failed"]')
-    await expect(failed).toHaveClass(/stale/)
-    await expect(failed).toHaveAccessibleName(/stale/)
-    await expect(failed).toHaveCSS('border-top-style', 'dashed')
+    await expect(stale).toHaveClass(/stale/)
+    await expect(stale).toHaveCSS('border-top-style', 'dashed')
+    await expect(stale).toHaveAttribute('title', /Last-known: 7 failed/)
+    await expect(strip.locator('a.chip')).toHaveCount(0)
   })
 
   test('a calm last snapshot followed by errors is stale, not All clear', async ({ page }) => {
@@ -384,9 +395,9 @@ test.describe('Shell status strip states', () => {
     const strip = page.getByTestId('shell-status')
     await expect(strip.locator('[data-chip="no-workers"]')).toHaveText('No workers')
     await expect(strip.locator('[data-chip="failed"]')).toHaveText('7 failed')
-    await expect(strip.locator('[data-chip="failure-rate"] .chip-short')).toHaveText(/^\d+\.\d+% fail$/)
+    await expect(strip.locator('[data-chip="failure-rate"] .chip-short')).toHaveText(/^\d+\.\d+% fail rate$/)
     await expect(strip.locator('[data-chip="failure-rate"] .chip-long')).toBeHidden()
-    await expect(strip.locator('[data-chip="oldest-pending"] .chip-short')).toHaveText(/^1h5\dm old$/)
+    await expect(strip.locator('[data-chip="oldest-pending"] .chip-short')).toHaveText(/^oldest 1h5\dm$/)
     for (const chip of await strip.locator('a.chip').all()) {
       const box = (await chip.boundingBox())!
       expect(box.height).toBeGreaterThanOrEqual(44)

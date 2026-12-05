@@ -2,10 +2,10 @@
   import Button from '../../lib/components/Button.svelte'
   import CopyButton from '../../lib/components/CopyButton.svelte'
   import PageHeader, { type Crumb } from '../../lib/components/PageHeader.svelte'
+  import StaleChip from '../../lib/components/StaleChip.svelte'
   import StatusBadge from '../../lib/components/StatusBadge.svelte'
   import { isPlainClick } from '../../lib/backNav'
   import { shortId } from '../../lib/pageTitle'
-  import { absolute } from '../../lib/time'
   import { icons } from '../../lib/icons'
   import { restartCaption, restartRisk } from './jobModel'
   import type { JobPage } from './jobPage.svelte'
@@ -45,11 +45,7 @@
   {#snippet status()}
     <!-- Stale data is a state of the page, so it lives in the header's reserved slot: it moves nothing. -->
     {#if page.refreshFailed}
-      <span class="stale-chip" role="status" data-testid="job-stale">
-        <strong>Stale</strong>
-        <span class="when">last good read {absolute(new Date(page.lastUpdated))}</span>
-        <button type="button" class="stale-retry" onclick={() => void page.reload()}>Reload</button>
-      </span>
+      <StaleChip testid="job-stale" since={page.lastUpdated} onReload={() => void page.reload()} />
     {/if}
   {/snippet}
   {#snippet meta()}
@@ -139,54 +135,7 @@
     stroke-linejoin: round;
   }
 
-  .stale-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--sp-3);
-    min-width: 0;
-    height: var(--sp-12);
-    padding: 0 0 0 var(--sp-4);
-    border: 2px solid var(--sig-warn);
-    border-radius: var(--radius-input);
-    background: color-mix(in srgb, var(--sig-warn) 12%, var(--bg-base));
-    color: var(--fg-primary);
-    font-size: var(--fs-label);
-    white-space: nowrap;
-  }
-
-  .stale-chip .when {
-    overflow: hidden;
-    color: var(--fg-secondary);
-    text-overflow: ellipsis;
-  }
-
-  .stale-retry {
-    align-self: stretch;
-    min-height: var(--ctl-touch);
-    padding: 0 var(--sp-4);
-    border: 0;
-    border-left: var(--border-strong);
-    background: var(--bg-raised);
-    color: var(--fg-primary);
-    font: inherit;
-    font-weight: var(--fw-label);
-    cursor: pointer;
-  }
-
-  .stale-retry:hover {
-    background: var(--bg-sunken);
-  }
-
-  .stale-retry:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
-  }
-
   @media (max-width: 767px) {
-    .stale-chip .when {
-      display: none;
-    }
-
     /* The buttons become a flush, top-aligned pair in the header's action row; the caption is the
        full-width line under them. (display: contents lets button and caption join that row directly.) */
     .action {

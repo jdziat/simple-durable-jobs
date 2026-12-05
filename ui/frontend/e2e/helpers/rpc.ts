@@ -30,13 +30,15 @@ export async function rewriteRpc(
   })
 }
 
-/** Answers `method` with a Connect error. */
+/** Answers `method` with a Connect error until `stop()` is called; then requests pass through again. */
 export async function failRpc(page: Page, method: string, status: number, code: string, message = 'boom', when: (request: Json) => boolean = () => true) {
+  let failing = true
   await page.route(isRpc(method), async (route) => {
     const request = (route.request().postDataJSON() ?? {}) as Json
-    if (!when(request)) return route.continue()
+    if (!failing || !when(request)) return route.continue()
     await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ code, message }) })
   })
+  return { stop: () => { failing = false } }
 }
 
 /** Counts requests to `method` from now on. */

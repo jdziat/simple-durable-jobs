@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { progressPct, progressWords, segmentPct, segmentsOf } from './workflowProgress'
+import { progressPct, progressWords, progressWordsWithRoot, rootFailedNote, segmentPct, segmentsOf } from './workflowProgress'
 
 describe('segmentsOf', () => {
   test('the four segments add up to the total', () => {
@@ -47,5 +47,25 @@ describe('percentages and words', () => {
   test('words name every non-empty segment', () => {
     expect(progressWords(segmentsOf({ total: 10, completed: 3, failed: 1, running: 2 }))).toBe('3/10 completed, 1 failed, 2 in progress, 4 other')
     expect(progressWords(segmentsOf({ total: 4, completed: 4, failed: 0, running: 0 }))).toBe('4/4 completed')
+  })
+})
+
+describe('a failed root is never drawn as a success', () => {
+  const done = segmentsOf({ total: 2, completed: 2, failed: 0, running: 0 })
+
+  test('a root that failed after every child completed says exactly that', () => {
+    expect(rootFailedNote('failed', done)).toBe('Root failed after children completed')
+    expect(progressWordsWithRoot(done, 'failed')).toBe('2/2 completed, root failed after children completed')
+  })
+
+  test('a failed root with failed or unfinished children is plainly "Root job failed"', () => {
+    expect(rootFailedNote('failed', segmentsOf({ total: 4, completed: 2, failed: 1, running: 1 }))).toBe('Root job failed')
+    expect(rootFailedNote('failed', segmentsOf({ total: 4, completed: 2, failed: 0, running: 2 }))).toBe('Root job failed')
+    expect(rootFailedNote('failed', segmentsOf({ total: 0, completed: 0, failed: 0, running: 0 }))).toBe('Root job failed')
+  })
+
+  test('any other root status adds nothing, and the old words are unchanged', () => {
+    for (const status of ['running', 'completed', 'cancelled', 'pending', '']) expect(rootFailedNote(status, done)).toBe('')
+    expect(progressWordsWithRoot(done, 'completed')).toBe(progressWords(done))
   })
 })

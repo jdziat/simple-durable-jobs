@@ -48,6 +48,11 @@ export function jobTitle(id: string, type?: string, status?: string): string {
   return formatTitle(`Job ${shortId(id)}`, type, status)
 }
 
+/** Title for a list route whose first load failed ("Couldn't load queues · Durable Jobs"). */
+export function loadFailedTitle(what: string): string {
+  return formatTitle(`Couldn't load ${what}`)
+}
+
 /** Title for a route whose entity is missing or failed to load. */
 export function notFoundTitle(): string {
   return formatTitle('Not found')

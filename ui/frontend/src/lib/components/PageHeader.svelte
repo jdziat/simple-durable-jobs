@@ -40,11 +40,13 @@
 </script>
 
 <!-- "header" is a class hook kept for the e2e selectors that scope to .header. -->
-<header class="page-header header">
-  <!-- Fixed-height slot, present on every route, so the h1 sits at the same y
-       whether or not there is a trail. -->
+<header class="page-header header" class:flat={breadcrumbs.length === 0 && level === 1}>
+  <!-- A page with a trail has a fixed-height slot above the title (trail left, notices right), so the h1 sits
+       at the same y whether or not a notice shows. A page WITHOUT a trail has no slot at all: the title row
+       starts right under the app bar, and its notices sit in that row, beside the title. -->
+  {#if breadcrumbs.length > 0}
   <div class="crumb-slot">
-    {#if breadcrumbs.length > 0}
+    {#if true}
       <nav class="crumbs" aria-label="Breadcrumb">
         <ol>
           {#each breadcrumbs as crumb, i (i)}
@@ -68,6 +70,7 @@
       </div>
     {/if}
   </div>
+  {/if}
   <div class="title-row">
     <div class="title-block">
       <div class="title-line">
@@ -82,6 +85,12 @@
       {#if subtitle}<p class="subtitle">{subtitle}</p>{/if}
       {#if meta}<div class="meta-slot">{@render meta()}</div>{/if}
     </div>
+    {#if breadcrumbs.length === 0 && level === 1}
+      <div class="slot-status inline">
+        {#if status}{@render status()}{/if}
+        <FrozenNotice scope={frozenScope} />
+      </div>
+    {/if}
     {#if actions}
       <div class="actions">{@render actions()}</div>
     {/if}
@@ -116,6 +125,31 @@
     justify-content: flex-end;
     gap: var(--sp-2);
     min-width: 0;
+  }
+
+  /* No trail: the row is as tall as a notice from 768px up, so a notice appearing moves nothing; below that
+     the notice takes its own line when it exists. */
+  @media (min-width: 768px) {
+    .flat .title-row {
+      align-items: center;
+      min-height: var(--sp-12);
+    }
+  }
+
+  .slot-status.inline {
+    margin-left: auto;
+  }
+
+  @media (max-width: 767px) {
+    .slot-status.inline:not(:has(*)) {
+      display: none;
+    }
+
+    .slot-status.inline {
+      order: 5;
+      justify-content: flex-start;
+      margin-left: 0;
+    }
   }
 
   .crumbs {

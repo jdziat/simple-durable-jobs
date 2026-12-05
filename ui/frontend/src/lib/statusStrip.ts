@@ -75,6 +75,33 @@ export function formatAge(ms: number): string {
   return `${total}s`
 }
 
+/**
+ * Failed share of everything that finished (completed + failed + cancelled), 0..100, or null when
+ * nothing has finished. The one definition of "failure rate": the status chip, the Dashboard verdict
+ * and each Queues row all call it, so one fact never reads two ways.
+ */
+export function failureRatePct(failed: number, completed: number, cancelled: number): number | null {
+  const finished = completed + failed + cancelled
+  return finished > 0 ? (failed / finished) * 100 : null
+}
+
+/**
+ * What every failure rate on every page means, said once. Shown as the tooltip beside each figure so
+ * the same number never needs a second explanation, and a per-queue rate is never mistaken for the
+ * fleet's (they share the formula, not the denominator).
+ */
+export const FAILURE_RATE_NOTE = 'Lifetime failed / total finished jobs (completed + failed + cancelled), not a recent window.'
+
+/** The same sentence with this figure's numbers in it. */
+export function failureRateTitle(failed: number, finished: number): string {
+  return `Lifetime failed / total: ${failed.toLocaleString('en-US')} of ${finished.toLocaleString('en-US')} finished jobs (completed + failed + cancelled)`
+}
+
+/** The one compact chip the header shows while data is stale: "Stale 8s". */
+export function staleChipText(staleForMs: number): string {
+  return staleForMs > 0 ? `Stale ${formatAge(staleForMs)}` : 'Stale'
+}
+
 /** Claimable work must be this old before 'No workers' fires. */
 export const NO_WORKER_GRACE_MS = 30_000
 
@@ -131,15 +158,16 @@ function deriveChips(stats: StatsSnapshot, now: number, stale: boolean): StatusC
     })
 
     const terminal = stats.totalCompleted + stats.totalFailed + stats.totalCancelled
-    if (terminal > 0) {
-      const rate = formatFailureRate((stats.totalFailed / terminal) * 100)
+    const pct = failureRatePct(stats.totalFailed, stats.totalCompleted, stats.totalCancelled)
+    if (pct !== null) {
+      const rate = formatFailureRate(pct)
       chips.push({
         id: 'failure-rate',
         tone: 'danger',
-        label: `${rate} failure rate`,
-        short: `${rate} fail`,
+        label: `${rate} fleet fail rate · lifetime`,
+        short: `${rate} fail rate`,
         name: `${rate} failure rate, lifetime failed over total finished${note}. Show failed jobs`,
-        title: `Lifetime failed / total: ${count(stats.totalFailed)} of ${count(terminal)} finished jobs (completed + failed + cancelled)`,
+        title: failureRateTitle(stats.totalFailed, terminal),
         href: '#/jobs?status=failed',
         stale,
       })
@@ -152,7 +180,7 @@ function deriveChips(stats: StatsSnapshot, now: number, stale: boolean): StatusC
       id: 'oldest-pending',
       tone: ageLevel === 'danger' ? 'danger' : 'warn',
       label: `oldest pending ${text}`,
-      short: `${text} old`,
+      short: `oldest ${text}`,
       name: `Oldest pending job is ${text} old${note}. Show queues`,
       title: `Oldest pending job across all queues: ${text}`,
       href: '#/queues',
