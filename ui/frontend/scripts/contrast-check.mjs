@@ -174,6 +174,12 @@ pairs.push(['--placeholder', '--input-bg', TEXT, 'placeholder on input backgroun
 pairs.push(['--text', '--input-bg', TEXT, 'input value on input background'])
 pairs.push(['--input-border', '--input-bg', UI, 'input border vs input background (non-text)'])
 
+// Shell: active nav tile (NavRail.svelte) and status chips (ShellStatus.svelte).
+const NAV_ACTIVE_FILL = 'color-mix(in srgb, var(--accent) 14%, var(--bg-base))'
+pairs.push(['--accent', '--bg-base', UI, 'active nav bar vs rail surface (non-text)'])
+pairs.push(['--fg-primary', NAV_ACTIVE_FILL, TEXT, 'active nav label on its tile fill'])
+pairs.push(['--accent', NAV_ACTIVE_FILL, UI, 'active nav bar vs its tile fill (non-text)'])
+
 // Button hover/active mixes are read from Button.svelte so the check cannot
 // drift from the real declarations.
 const buttonCss = readFileSync(join(here, '..', 'src', 'lib', 'components', 'Button.svelte'), 'utf8')
@@ -187,6 +193,15 @@ for (const state of ['hover', 'active']) {
   if (!buttonStates[`primary:${state}`]) throw new Error(`Button.svelte: .primary:${state} background not found`)
   if (!buttonStates[`destructive:${state}`]) throw new Error(`Button.svelte: .destructive:${state} background not found`)
 }
+
+// Nav rail badges (NavRail.svelte): text on the tint, and the solid outline
+// against the rail it sits on (non-text, 3:1). The paused grey was the weak one.
+for (const role of ['danger', 'paused']) {
+  pairs.push([`--sig-${role}`, `--sig-${role}-bg`, TEXT, `nav ${role} badge text on its fill`])
+  pairs.push([`--sig-${role}`, '--bg-base', UI, `nav ${role} badge outline vs rail (non-text)`])
+}
+// Stale status chips (ShellStatus.svelte): secondary text on the bar, dashed edge.
+pairs.push(['--fg-secondary', '--bg-base', TEXT, 'stale status chip and note text on the ticker'])
 
 let failures = 0
 const rows = []

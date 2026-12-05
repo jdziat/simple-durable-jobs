@@ -2,6 +2,8 @@
   import { onMount } from 'svelte'
   import { jobsClient } from '../lib/client'
   import { deltaFlash } from '../lib/actions/deltaFlash'
+  import PageHeader from '../lib/components/PageHeader.svelte'
+  import { jobTitle, notFoundTitle, setDocumentTitle, shortId } from '../lib/pageTitle'
   import WaterfallChart from '../components/WaterfallChart.svelte'
   import Button from '../lib/components/Button.svelte'
   import ConfirmDialog from '../lib/components/ConfirmDialog.svelte'
@@ -290,6 +292,14 @@
     confirmState = { kind: 'requeue', id: job.id }
   }
 
+  // Tab title follows the load: id while loading, type + status once known,
+  // "Not found" when the job is unavailable.
+  $effect(() => {
+    if (job) setDocumentTitle(jobTitle(job.id, job.type, displayStatus))
+    else if (error) setDocumentTitle(notFoundTitle())
+    else setDocumentTitle(jobTitle(id))
+  })
+
   onMount(() => {
     mounted = true
     loadJob()
@@ -302,7 +312,22 @@
 </script>
 
 <div class="job-detail">
-  <a href="#/jobs" class="back-link">&larr; Back to Jobs</a>
+  <PageHeader
+    title={job ? (job.type || '\u2014') : error ? 'Job unavailable' : `Job ${shortId(id)}`}
+    breadcrumbs={[{ label: 'Jobs', href: '#/jobs' }, { label: shortId(id), mono: true }]}
+  >
+    {#snippet after()}
+      {#if job}<StatusBadge status={displayStatus} size="md" />{/if}
+    {/snippet}
+    {#snippet meta()}
+      {#if job}
+        <div class="header-id">
+          <span class="full-id">{job.id}</span>
+          <CopyButton text={job.id} />
+        </div>
+      {/if}
+    {/snippet}
+  </PageHeader>
 
   {#if loading}
     <div class="detail-layout loading-layout" aria-label="Loading job detail">
@@ -319,17 +344,6 @@
     <div class="error-banner" role="alert">{error}</div>
     <EmptyState title="Job unavailable" hint="The job could not be loaded from the current backend." />
   {:else if job}
-    <div class="header">
-      <div class="title-block">
-        <h2 use:deltaFlash={job.type}>{job.type || '—'}</h2>
-        <div class="header-id">
-          <span class="full-id">{job.id}</span>
-          <CopyButton text={job.id} />
-        </div>
-      </div>
-      <StatusBadge status={displayStatus} size="md" />
-    </div>
-
     <div class="detail-layout">
       <div class="left-pane">
         <section class="meta panel">
@@ -434,7 +448,7 @@
         {#if job.lastError}
           <section class="error-box panel">
             <div class="panel-header">
-              <h4>Last Error</h4>
+              <h2>Last Error</h2>
               <CopyButton text={job.lastError} />
             </div>
             <pre>{job.lastError}</pre>
@@ -444,7 +458,7 @@
         {#if job.deadLetteredAt}
           <section class="dead-letter-box panel">
             <div class="panel-header">
-              <h4>Dead-letter</h4>
+              <h2>Dead-letter</h2>
               <div class="panel-header-actions">
                 <Button variant="secondary" size="sm" class="btn-requeue" onclick={openRequeue}>Requeue</Button>
                 <CopyButton text={job.deadLetterReason || job.lastError} />
@@ -460,7 +474,7 @@
 
         <section class="args-box panel">
           <div class="panel-header">
-            <h4>Arguments</h4>
+            <h2>Arguments</h2>
             <CopyButton text={job.args} />
           </div>
           <pre>{job.args || '—'}</pre>
@@ -468,7 +482,7 @@
 
         {#if checkpoints.length > 0}
           <section class="checkpoints panel">
-            <h4>Checkpoints</h4>
+            <h2>Checkpoints</h2>
             <div class="table-scroll">
               <table>
                 <thead>
@@ -582,39 +596,6 @@
     min-width: 0;
   }
 
-  .back-link {
-    width: fit-content;
-    color: var(--accent);
-    font-size: var(--fs-body);
-    text-decoration: none;
-  }
-
-  .back-link:hover {
-    color: var(--fg-primary);
-  }
-
-  .header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--sp-4);
-    padding-bottom: var(--sp-4);
-    border-bottom: var(--border-strong);
-  }
-
-  .title-block {
-    display: grid;
-    gap: var(--sp-2);
-    min-width: 0;
-  }
-
-  .header h2 {
-    margin: 0;
-    color: var(--fg-primary);
-    font-size: var(--fs-title);
-    line-height: var(--lh-dense);
-  }
-
   .header-id,
   .meta-item {
     display: flex;
@@ -663,8 +644,8 @@
   }
 
   .section-heading,
-  .panel-header h4,
-  .checkpoints h4 {
+  .panel-header h2,
+  .checkpoints h2 {
     margin: 0;
     color: var(--fg-secondary);
     font-size: var(--fs-label);
@@ -932,7 +913,6 @@
   }
 
   @media (max-width: 720px) {
-    .header,
     .actions {
       align-items: flex-start;
       flex-direction: column;

@@ -1,0 +1,174 @@
+// Pure derivation for the shell status strip. Kept out of the component so the
+// thresholds, the "unavailable is not zero" rule and the "stale is not current"
+// rule are unit-testable.
+
+import { ageHeatLevel } from './ageHeat'
+import type { StatsSnapshot } from './stores/stats.svelte'
+
+/** How often the stats store polls GetStats. */
+export const POLL_INTERVAL_MS = 5000
+/** Data older than this many polls, or any failed poll, is shown as stale. */
+export const STALE_AFTER_POLLS = 3
+export const STALE_AFTER_MS = STALE_AFTER_POLLS * POLL_INTERVAL_MS
+
+export type ChipId = 'no-workers' | 'failed' | 'failure-rate' | 'oldest-pending'
+
+export interface StatusChip {
+  id: ChipId
+  tone: 'danger' | 'warn'
+  /** Visible text on wide screens. */
+  label: string
+  /** Visible text when the strip is narrow: shorter, but still words, never a bare number. */
+  short: string
+  /** Full accessible name; the visible parts are aria-hidden. */
+  name: string
+  /** Hover text explaining what the number measures. */
+  title: string
+  href: string
+  /** True when the chip shows last-known data from before the strip went stale. */
+  stale: boolean
+}
+
+export interface StatusHealth {
+  /** The most recent GetStats poll failed. */
+  error: boolean
+  /** Epoch ms of the last successful poll; 0 when none has succeeded. */
+  lastUpdated: number
+}
+
+export type StatusStrip =
+  /** Stats never loaded: render nothing. */
+  | { state: 'unavailable'; chips: [] }
+  /** Fresh data, nothing wrong. */
+  | { state: 'calm'; chips: [] }
+  /** Fresh data, something needs a look. */
+  | { state: 'attention'; chips: StatusChip[] }
+  /** Last-known data, shown de-emphasised with the age of the last good poll. */
+  | { state: 'stale'; chips: StatusChip[]; staleForMs: number }
+
+/** 7 -> "7", 1234 -> "1,234". */
+function count(n: number): string {
+  return n.toLocaleString('en-US')
+}
+
+export function formatFailureRate(percent: number): string {
+  return `${percent.toFixed(percent >= 10 ? 1 : 2)}%`
+}
+
+/** Compact age used in the chip: 1h59m, 5m3s, 42s, 3d. */
+export function formatAge(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const days = Math.floor(total / 86400)
+  if (days > 0) return `${days}d`
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  if (hours > 0) return `${hours}h${minutes}m`
+  if (minutes > 0) return `${minutes}m${total % 60}s`
+  return `${total}s`
+}
+
+/** Claimable work must be this old before 'No workers' fires. */
+export const NO_WORKER_GRACE_MS = 30_000
+
+export function isStale(health: StatusHealth, now: number): boolean {
+  return health.error || (health.lastUpdated > 0 && now - health.lastUpdated > STALE_AFTER_MS)
+}
+
+/**
+ * Chips for the last stats snapshot. Severity of the oldest-pending chip comes
+ * from ageHeatLevel, the same function the Dashboard tile and the Queues and
+ * Jobs age cells use, so one fact never has two colours.
+ */
+function deriveChips(stats: StatsSnapshot, now: number, stale: boolean): StatusChip[] {
+  const chips: StatusChip[] = []
+  const note = stale ? ', stale' : ''
+
+  const age = stats.oldestPendingAt !== null ? Math.max(0, now - stats.oldestPendingAt) : null
+  const ageLevel = age !== null ? ageHeatLevel(Math.floor(age / 1000)) : 'neutral'
+
+  // Work is claimable right now (oldestPendingAt is dequeue-eligible and
+  // excludes paused queues and future-scheduled jobs) or running, and
+  // nobody is there to do it. activeWorkers counts workers HOLDING a job, so
+  // a bare pending count would false-alarm on healthy idle workers.
+  // Grace: a job enqueued a moment ago has not been polled yet even with idle workers.
+  const claimable = stats.oldestPendingAt !== null && now - stats.oldestPendingAt >= NO_WORKER_GRACE_MS
+  if (stats.activeWorkers === 0 && (claimable || stats.totalRunning > 0)) {
+    const detail =
+      stats.totalRunning > 0
+        ? `${count(stats.totalRunning)} running with no active worker`
+        : `${count(stats.totalPending)} pending and claimable`
+    chips.push({
+      id: 'no-workers',
+      tone: stats.totalRunning > 0 || ageLevel === 'danger' ? 'danger' : 'warn',
+      label: 'No workers',
+      short: 'No workers',
+      name: `No active workers, ${detail}${note}. Show queues`,
+      title: `No active workers: ${detail}. Nothing will be processed until a worker starts.`,
+      href: '#/queues',
+      stale,
+    })
+  }
+
+  if (stats.totalFailed > 0) {
+    const noun = stats.totalFailed === 1 ? 'job' : 'jobs'
+    chips.push({
+      id: 'failed',
+      tone: 'danger',
+      label: `${count(stats.totalFailed)} failed`,
+      short: `${count(stats.totalFailed)} failed`,
+      name: `${count(stats.totalFailed)} failed ${noun}${note}. Show failed jobs`,
+      title: `${count(stats.totalFailed)} failed ${noun} across all queues, lifetime`,
+      href: '#/jobs?status=failed',
+      stale,
+    })
+
+    const terminal = stats.totalCompleted + stats.totalFailed + stats.totalCancelled
+    if (terminal > 0) {
+      const rate = formatFailureRate((stats.totalFailed / terminal) * 100)
+      chips.push({
+        id: 'failure-rate',
+        tone: 'danger',
+        label: `${rate} failure rate`,
+        short: `${rate} fail`,
+        name: `${rate} failure rate, lifetime failed over total finished${note}. Show failed jobs`,
+        title: `Lifetime failed / total: ${count(stats.totalFailed)} of ${count(terminal)} finished jobs (completed + failed + cancelled)`,
+        href: '#/jobs?status=failed',
+        stale,
+      })
+    }
+  }
+
+  if (age !== null && ageLevel !== 'neutral') {
+    const text = formatAge(age)
+    chips.push({
+      id: 'oldest-pending',
+      tone: ageLevel === 'danger' ? 'danger' : 'warn',
+      label: `oldest pending ${text}`,
+      short: `${text} old`,
+      name: `Oldest pending job is ${text} old${note}. Show queues`,
+      title: `Oldest pending job across all queues: ${text}`,
+      href: '#/queues',
+      stale,
+    })
+  }
+
+  return chips
+}
+
+/**
+ * Never says "All clear" about data it cannot vouch for: no stats renders
+ * nothing, and stale stats (failed poll, or older than STALE_AFTER_MS) render
+ * the last-known chips de-emphasised next to the age of the last good poll.
+ */
+export function deriveStatusStrip(stats: StatsSnapshot | null, now: number, health: StatusHealth): StatusStrip {
+  if (!stats) return { state: 'unavailable', chips: [] }
+  if (isStale(health, now)) {
+    return {
+      state: 'stale',
+      chips: deriveChips(stats, now, true),
+      staleForMs: health.lastUpdated > 0 ? Math.max(0, now - health.lastUpdated) : 0,
+    }
+  }
+  const chips = deriveChips(stats, now, false)
+  return chips.length > 0 ? { state: 'attention', chips } : { state: 'calm', chips: [] }
+}

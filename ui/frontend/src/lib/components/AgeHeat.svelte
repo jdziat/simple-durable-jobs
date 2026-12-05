@@ -4,15 +4,15 @@
 
 <script lang="ts">
   import { relative } from '../time'
-  import { ageHeatLevel } from '../ageHeat'
+  import { AGE_DANGER_AFTER_SEC, AGE_WARN_AFTER_SEC, ageHeatLevel } from '../ageHeat'
 
   type ProtoTimestamp = { toDate?: () => Date; seconds?: bigint | number | string; nanos?: number }
   type TimeInput = number | Date | ProtoTimestamp | null | undefined
 
   let {
     ts,
-    warnAfterSec = 120,
-    dangerAfterSec = 600,
+    warnAfterSec = AGE_WARN_AFTER_SEC,
+    dangerAfterSec = AGE_DANGER_AFTER_SEC,
   }: {
     ts: TimeInput
     warnAfterSec?: number

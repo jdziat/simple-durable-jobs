@@ -7,7 +7,7 @@ test.describe('Job Detail', () => {
     await page.waitForSelector('.job-detail .header', { timeout: 10000 })
 
     // Header shows job type and status
-    await expect(page.locator('.header h2')).toHaveText('GenerateReport')
+    await expect(page.locator('.header').getByRole('heading', { level: 1 })).toHaveText('GenerateReport')
     await expect(page.locator('.header .status')).toHaveText('completed')
 
     // Meta section shows ID, Queue, Priority, Attempts
@@ -33,7 +33,7 @@ test.describe('Job Detail', () => {
 
     const checkpoints = page.locator('.checkpoints')
     await expect(checkpoints).toBeVisible()
-    await expect(checkpoints.locator('h4')).toHaveText('Checkpoints')
+    await expect(checkpoints.getByRole('heading', { level: 2 })).toHaveText('Checkpoints')
 
     // Should have 2 checkpoint rows
     const rows = checkpoints.locator('tbody tr')
@@ -48,7 +48,7 @@ test.describe('Job Detail', () => {
     await expect(page.locator('.header .status')).toHaveText('failed')
     const errorBox = page.locator('.error-box')
     await expect(errorBox).toBeVisible()
-    await expect(errorBox.locator('h4')).toHaveText('Last Error')
+    await expect(errorBox.getByRole('heading', { level: 2 })).toHaveText('Last Error')
     await expect(errorBox.locator('pre')).toContainText('connection timeout')
     // A plain failed job (no dead_lettered_at) shows no dead-letter panel.
     await expect(page.locator('.dead-letter-box')).toHaveCount(0)
@@ -87,9 +87,10 @@ test.describe('Job Detail', () => {
 
   test('back link navigates to jobs list', async ({ page }) => {
     await page.goto(`/#/jobs/${JOBS.COMPLETED_1}`)
-    await page.waitForSelector('.back-link', { timeout: 10000 })
+    const jobsCrumb = page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Jobs' })
+    await expect(jobsCrumb).toBeVisible({ timeout: 10000 })
 
-    await page.locator('.back-link').click()
+    await jobsCrumb.click()
     await expect(page).toHaveURL(/#\/jobs$/)
   })
 
@@ -130,7 +131,7 @@ test.describe('Job Detail', () => {
     // A dedicated dead-letter panel shows the reason.
     const dlBox = page.locator('.dead-letter-box')
     await expect(dlBox).toBeVisible()
-    await expect(dlBox.locator('h4')).toHaveText('Dead-letter')
+    await expect(dlBox.getByRole('heading', { level: 2 })).toHaveText('Dead-letter')
     await expect(dlBox.locator('pre')).toContainText('max retries exhausted')
 
     // Cancel is for running jobs only; a terminal dead-lettered job must not show it.

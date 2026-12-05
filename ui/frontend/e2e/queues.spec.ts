@@ -24,7 +24,7 @@ test.describe('Queues Page', () => {
   })
 
   test('shows queues heading', async ({ page }) => {
-    await expect(page.locator('h2')).toHaveText('Queues')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Queues')
   })
 
   test('shows default and emails queues', async ({ page }) => {

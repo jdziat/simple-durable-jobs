@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import Dashboard from './routes/Dashboard.svelte'
   import Jobs from './routes/Jobs.svelte'
   import JobDetail from './routes/JobDetail.svelte'
@@ -11,6 +11,7 @@
   import Ticker from './lib/components/Ticker.svelte'
   import NavRail from './lib/components/NavRail.svelte'
   import Toast from './lib/components/Toast.svelte'
+  import { safeDecode, setDocumentTitle, titleForPath } from './lib/pageTitle'
   import { start as startStats, stats, stop as stopStats } from './lib/stores/stats.svelte'
 
   let currentPath = $state(window.location.hash.slice(1) || '/')
@@ -18,6 +19,7 @@
   let workflowId = $state<string | null>(null)
   let queryParams = $state<Record<string, string>>({})
   let paletteOpen = $state(false)
+  let initialLoad = true
   let ComponentsDev = $state<null | typeof import('./routes/ComponentsDev.svelte').default>(null)
   let queues = $derived(stats.value?.queues.map(q => q.name) ?? [])
 
@@ -31,17 +33,37 @@
     if (queryPart) {
       for (const pair of queryPart.split('&')) {
         const [key, value] = pair.split('=')
-        if (key) params[decodeURIComponent(key)] = decodeURIComponent(value ?? '')
+        if (key) params[safeDecode(key)] = safeDecode(value ?? '')
       }
     }
     return { path: pathPart || '/', params }
   }
 
+  // Moves focus to the page's h1 so a screen reader announces the new route.
+  // preventScroll: the page already scrolls itself, and focus() would jump it.
+  async function focusPageTitle() {
+    await tick()
+    // The command palette restores focus to its opener as it closes; wait a
+    // frame so the heading wins that race.
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    // No h1 yet (lazy route still loading): land on the landmark so focus is not left on a removed node.
+    const heading = document.querySelector<HTMLElement>('#content h1[data-page-title]')
+    ;(heading ?? document.getElementById('content'))?.focus({ preventScroll: true })
+  }
+
   function handleHashChange() {
     const raw = window.location.hash.slice(1) || '/'
     const { path, params } = parseHash(raw)
+    const routeChanged = path !== currentPath
     currentPath = path
     queryParams = params
+    // Query-only changes (filters writing the hash) are not navigation: no
+    // title reset and no focus move. Detail routes refine the title as data loads.
+    if (routeChanged || initialLoad) setDocumentTitle(titleForPath(path))
+    // First load keeps the browser's own focus; only later navigations move it.
+    const moveFocus = routeChanged && !initialLoad
+    if (moveFocus) void focusPageTitle()
+    initialLoad = false
 
     const jobMatch = path.match(/^\/jobs\/([^/]+)$/)
     jobId = jobMatch ? jobMatch[1] : null
@@ -56,6 +78,8 @@
       // so it ships with zero nav-visible surface and a separate gallery chunk.
       import('./routes/ComponentsDev.svelte').then(mod => {
         ComponentsDev = mod.default
+        // The first focus ran before the gallery existed; land on its h1 now.
+        if (moveFocus && currentPath === '/components') void focusPageTitle()
       })
     }
   }
@@ -111,7 +135,10 @@
     // The app routes on location.hash, so the default jump to #content would be
     // parsed as a route and replace the current page with the dashboard.
     e.preventDefault()
-    document.getElementById('content')?.focus()
+    const main = document.getElementById('content')
+    // Land on the page title when there is one, else on the landmark itself.
+    const heading = main?.querySelector<HTMLElement>('h1[data-page-title]')
+    ;(heading ?? main)?.focus({ preventScroll: true })
   }}>Skip to content</a>
 <div class="app">
   <Ticker />
@@ -139,7 +166,8 @@
       {#if ComponentsDev}
         <ComponentsDev />
       {:else}
-        <Dashboard />
+        <!-- Neutral placeholder: no h1 and no dashboard under the gallery's title. -->
+        <p class="route-loading" role="status">Loading component gallery…</p>
       {/if}
     {:else}
       <Dashboard />
@@ -184,6 +212,11 @@
     min-height: calc(100vh - 56px);
     padding: var(--sp-6);
     background: var(--bg-base);
+  }
+
+  .route-loading {
+    color: var(--fg-secondary);
+    font-size: var(--fs-body);
   }
 
   .content:focus {

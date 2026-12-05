@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PageHeader from '../lib/components/PageHeader.svelte'
   import { onMount } from 'svelte'
   import { jobsClient } from '../lib/client'
   import { deltaFlash } from '../lib/actions/deltaFlash'
@@ -389,7 +390,7 @@
 </script>
 
 <div class="jobs-page">
-  <h2>Jobs</h2>
+  <PageHeader title="Jobs" />
 
   <div class="filters" aria-label="Job filters">
     <Input
@@ -608,10 +609,6 @@
     gap: var(--sp-4);
   }
 
-  h2 {
-    font-size: var(--fs-title);
-    line-height: var(--lh-dense);
-  }
 
   .filters {
     display: flex;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PageHeader from '../lib/components/PageHeader.svelte'
   import { onDestroy, onMount } from 'svelte'
   import { jobsClient } from '../lib/client'
   import DataTable, { type Column } from '../lib/components/DataTable.svelte'
@@ -150,7 +151,7 @@
 </script>
 
 <div class="scheduled-page">
-  <h2>Scheduled</h2>
+  <PageHeader title="Scheduled" />
 
   <div class="filters" aria-label="Scheduled job filters">
     <Input
@@ -241,10 +242,6 @@
     gap: var(--sp-4);
   }
 
-  h2 {
-    font-size: var(--fs-title);
-    line-height: var(--lh-dense);
-  }
 
   .filters {
     display: flex;

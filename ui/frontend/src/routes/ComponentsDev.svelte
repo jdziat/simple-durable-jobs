@@ -11,6 +11,7 @@
   import Input from '../lib/components/Input.svelte'
   import Select from '../lib/components/Select.svelte'
   import MetricCard from '../lib/components/MetricCard.svelte'
+  import PageHeader from '../lib/components/PageHeader.svelte'
   import NavRail from '../lib/components/NavRail.svelte'
   import SegmentedControl from '../lib/components/SegmentedControl.svelte'
   import Ticker from '../lib/components/Ticker.svelte'
@@ -44,6 +45,13 @@
   let inputValue = $state('')
   let selectValue = $state('24h')
   let railPath = $state('/jobs')
+  const railStates = [
+    { name: 'no badges', counts: { failed: 0, pausedQueues: 0 }, expanded: false },
+    { name: '7 failed', counts: { failed: 7, pausedQueues: 0 }, expanded: false },
+    { name: '2 paused', counts: { failed: 0, pausedQueues: 2 }, expanded: false },
+    { name: '128 failed, capped', counts: { failed: 128, pausedQueues: 1 }, expanded: false },
+    { name: 'expanded', counts: { failed: 7, pausedQueues: 2 }, expanded: true },
+  ]
   let showDialog = $state(false)
   let liveMetricValue = $state(41)
   const liveMetricInterval = setInterval(() => {
@@ -56,10 +64,9 @@
 </script>
 
 <section class="components-dev">
-  <h2>Component gallery</h2>
+  <PageHeader title="Component gallery" subtitle="Every shared component in both themes. Hover, press and Tab to reach interaction states." />
   <p class="note">
-    Static previews render in both themes side by side; hover, press and Tab to reach
-    interaction states. Components that poll or write the document (ticker, clock, live
+    Static previews render in both themes side by side. Components that poll or write the document (ticker, clock, live
     deltas, nav rail) render once in the live section, so only one timer runs.
   </p>
 
@@ -94,7 +101,7 @@
         <h4 class="live-label">NavRail <span>links, rail toggle, active / hover / focus</span></h4>
         <div class="frame frame-row" data-testid="rail-frame">
           <div class="frame-body">
-            <NavRail currentPath={railPath} isActive={(p) => p === railPath} />
+            <NavRail currentPath={railPath} isActive={(p) => p === railPath} label="Primary (gallery demo)" counts={{ failed: 7, pausedQueues: 2 }} />
           </div>
           <div class="frame-content" aria-hidden="true">
             <span class="ph ph-title"></span>
@@ -104,11 +111,46 @@
           </div>
         </div>
       </section>
+      <section class="live-block" aria-label="NavRail badge states">
+        <h4 class="live-label">NavRail badges <span>none, failed only, paused only, capped, expanded</span></h4>
+        <div class="rail-states" data-testid="rail-states">
+          {#each railStates as state (state.name)}
+            <div class="rail-state">
+              <span class="rail-state-name">{state.name}</span>
+              <div class="frame frame-row">
+                <div class="frame-body">
+                  <NavRail currentPath="/queues" isActive={(p) => p === '/queues'} label={`Primary (${state.name})`} counts={state.counts} startExpanded={state.expanded} />
+                </div>
+              </div>
+            </div>
+          {/each}
+        </div>
+      </section>
     </div>
   </div>
 </section>
 
 {#snippet themed()}
+  <div class="panel">
+    <h3>Page header</h3>
+    <p class="section-note">The live page title is the only h1 on a route; samples here render as h3. Title row height is fixed so the baseline matches on every route.</p>
+    <div class="header-demos">
+      <PageHeader level={3} title="Jobs" />
+      <PageHeader
+        level={3}
+        title="GenerateReport"
+        subtitle="Queue reports, 3 attempts"
+        breadcrumbs={[{ label: 'Jobs', href: '#/jobs' }, { label: '9f3a1c2e', mono: true }]}
+      >
+        {#snippet after()}<StatusBadge status="failed" size="md" />{/snippet}
+        {#snippet actions()}
+          <Button variant="secondary" size="sm">Retry</Button>
+          <Button variant="destructive" size="sm">Delete</Button>
+        {/snippet}
+      </PageHeader>
+    </div>
+  </div>
+
   <div class="panel">
     <h3>Status badge</h3>
     <p class="section-note">Non-interactive; the label carries the status and colour is redundant.</p>
@@ -264,10 +306,6 @@
     gap: var(--sp-4);
   }
 
-  h2 {
-    font-size: var(--fs-title);
-  }
-
   .note {
     max-width: 72ch;
     color: var(--fg-secondary);
@@ -384,6 +422,28 @@
 
   .frame :global(.ticker) {
     position: static;
+  }
+
+  .header-demos {
+    display: grid;
+    gap: var(--sp-6);
+  }
+
+  .rail-states {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-6);
+  }
+
+  .rail-state {
+    display: grid;
+    gap: var(--sp-2);
+  }
+
+  .rail-state-name {
+    color: var(--fg-secondary);
+    font-family: var(--font-mono);
+    font-size: var(--fs-label);
   }
 
   .live-stack {

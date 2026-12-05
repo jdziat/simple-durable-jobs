@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PageHeader from '../lib/components/PageHeader.svelte'
   import { onMount } from 'svelte'
   import { jobsClient } from '../lib/client'
   import Button from '../lib/components/Button.svelte'
@@ -208,7 +209,7 @@
 </script>
 
 <div class="workflows-page">
-  <h2>Workflows</h2>
+  <PageHeader title="Workflows" />
 
   <div class="filters" aria-label="Workflow filters">
     <Input
@@ -314,10 +315,6 @@
     gap: var(--sp-4);
   }
 
-  h2 {
-    font-size: var(--fs-title);
-    line-height: var(--lh-dense);
-  }
 
   .filters {
     display: flex;

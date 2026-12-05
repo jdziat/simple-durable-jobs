@@ -1,4 +1,5 @@
 import { jobsClient } from '../client'
+import { POLL_INTERVAL_MS } from '../statusStrip'
 
 export interface QueueStat {
   name: string
@@ -11,6 +12,8 @@ export interface QueueStat {
   waiting: number
   cancelled: number
   isPaused: boolean
+  /** Epoch ms of this queue's oldest pending job; null when nothing is pending. */
+  oldestPendingAt: number | null
   total: number
 }
 
@@ -24,6 +27,8 @@ export interface StatsSnapshot {
   totalWaiting: number
   totalCancelled: number
   activeWorkers: number
+  /** Epoch ms of the oldest pending job across queues, from the same GetStats response; null when nothing is pending. */
+  oldestPendingAt: number | null
   queues: QueueStat[]
 }
 
@@ -35,7 +40,41 @@ export const error = $state<{ value: string | null }>({ value: null })
 let interval: ReturnType<typeof setInterval> | null = null
 let consumers = 0
 
+function timestampMs(at: { toDate?: () => Date } | undefined): number | null {
+  const ms = at?.toDate?.().getTime()
+  return ms !== undefined && Number.isFinite(ms) ? ms : null
+}
+
 function mapStats(response: Awaited<ReturnType<typeof jobsClient.getStats>>): StatsSnapshot {
+  const queues = response.queues.map(q => {
+    const pending = Number(q.pending)
+    const running = Number(q.running)
+    const completed = Number(q.completed)
+    const failed = Number(q.failed)
+    const paused = Number(q.paused)
+    const retrying = Number(q.retrying)
+    const waiting = Number(q.waiting)
+    const cancelled = Number(q.cancelled)
+    return {
+      name: q.name,
+      pending,
+      running,
+      completed,
+      failed,
+      paused,
+      retrying,
+      waiting,
+      cancelled,
+      isPaused: q.isPaused,
+      oldestPendingAt: timestampMs(q.oldestPendingAt),
+      total: pending + running + completed + failed + paused + retrying + waiting + cancelled,
+    }
+  })
+  let oldest: number | null = null
+  for (const queue of queues) {
+    // An intentionally paused queue is not a backlog anyone must act on.
+    if (!queue.isPaused && queue.oldestPendingAt !== null && (oldest === null || queue.oldestPendingAt < oldest)) oldest = queue.oldestPendingAt
+  }
   return {
     totalPending: Number(response.totalPending),
     totalRunning: Number(response.totalRunning),
@@ -46,29 +85,8 @@ function mapStats(response: Awaited<ReturnType<typeof jobsClient.getStats>>): St
     totalWaiting: Number(response.totalWaiting),
     totalCancelled: Number(response.totalCancelled),
     activeWorkers: Number(response.activeWorkers),
-    queues: response.queues.map(q => {
-      const pending = Number(q.pending)
-      const running = Number(q.running)
-      const completed = Number(q.completed)
-      const failed = Number(q.failed)
-      const paused = Number(q.paused)
-      const retrying = Number(q.retrying)
-      const waiting = Number(q.waiting)
-      const cancelled = Number(q.cancelled)
-      return {
-        name: q.name,
-        pending,
-        running,
-        completed,
-        failed,
-        paused,
-        retrying,
-        waiting,
-        cancelled,
-        isPaused: q.isPaused,
-        total: pending + running + completed + failed + paused + retrying + waiting + cancelled,
-      }
-    }),
+    oldestPendingAt: oldest,
+    queues,
   }
 }
 
@@ -90,7 +108,7 @@ export function start() {
   consumers += 1
   if (interval) return
   void load()
-  interval = setInterval(() => void load(), 5000)
+  interval = setInterval(() => void load(), POLL_INTERVAL_MS)
 }
 
 export function stop() {

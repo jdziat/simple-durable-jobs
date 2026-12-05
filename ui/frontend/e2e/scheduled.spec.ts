@@ -7,7 +7,7 @@ test.describe('Scheduled Page', () => {
   })
 
   test('shows scheduled heading', async ({ page }) => {
-    await expect(page.locator('h2')).toHaveText('Scheduled')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Scheduled')
   })
 
   test('page loads without route error', async ({ page }) => {

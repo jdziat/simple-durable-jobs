@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { ageHeatLevel } from './ageHeat'
+import { AGE_DANGER_AFTER_SEC, AGE_WARN_AFTER_SEC, ageHeatLevel } from './ageHeat'
 
 describe('ageHeatLevel', () => {
   test('maps below warn to neutral', () => {
@@ -14,5 +14,11 @@ describe('ageHeatLevel', () => {
   test('maps danger boundary and above to danger', () => {
     expect(ageHeatLevel(600, 120, 600)).toBe('danger')
     expect(ageHeatLevel(601, 120, 600)).toBe('danger')
+  })
+
+  test('defaults are the shared constants', () => {
+    expect(ageHeatLevel(AGE_WARN_AFTER_SEC)).toBe('warn')
+    expect(ageHeatLevel(AGE_DANGER_AFTER_SEC)).toBe('danger')
+    expect(ageHeatLevel(AGE_WARN_AFTER_SEC - 1)).toBe('neutral')
   })
 })

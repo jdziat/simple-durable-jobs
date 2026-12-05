@@ -207,7 +207,7 @@ test.describe('Dashboard', () => {
 
   test('switching throughput queue updates the chart heading', async ({ page }) => {
     await page.locator('.queue-selector').selectOption('emails')
-    await expect(page.locator('.chart-section h3')).toHaveText('Throughput - emails')
+    await expect(page.locator('.chart-section h2')).toHaveText('Throughput - emails')
   })
 
   test('ops row shows oldest pending age', async ({ page }) => {
@@ -325,7 +325,7 @@ test.describe('Dashboard', () => {
 
   test('switching throughput queue to default updates heading', async ({ page }) => {
     await page.locator('.queue-selector').selectOption('default')
-    await expect(page.locator('.chart-section h3')).toHaveText('Throughput - default')
+    await expect(page.locator('.chart-section h2')).toHaveText('Throughput - default')
   })
 
   test('stat card values use metric-value class', async ({ page }) => {
@@ -349,10 +349,10 @@ test.describe('Dashboard', () => {
   })
 
   test('chart heading starts on all queues', async ({ page }) => {
-    await expect(page.locator('.chart-section h3')).toHaveText('Throughput - all queues')
+    await expect(page.locator('.chart-section h2')).toHaveText('Throughput - all queues')
   })
 
   test('top queues section heading renders', async ({ page }) => {
-    await expect(page.locator('.top-queues h3')).toHaveText('Top queues')
+    await expect(page.locator('.top-queues h2')).toHaveText('Top queues')
   })
 })

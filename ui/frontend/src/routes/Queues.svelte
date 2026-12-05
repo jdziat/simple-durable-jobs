@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PageHeader from '../lib/components/PageHeader.svelte'
   import { onDestroy, onMount } from 'svelte'
   import { jobsClient } from '../lib/client'
   import { deltaFlash } from '../lib/actions/deltaFlash'
@@ -225,7 +226,7 @@
 </script>
 
 <div class="queues-page">
-  <h2>Queues</h2>
+  <PageHeader title="Queues" />
 
   <div class="filters" aria-label="Queue filters">
     <Input
@@ -342,10 +343,6 @@
     gap: var(--sp-4);
   }
 
-  h2 {
-    font-size: var(--fs-title);
-    line-height: var(--lh-dense);
-  }
 
   .filters {
     display: flex;

@@ -93,13 +93,19 @@ try {
         await states(page, theme, 'input', pane.locator('input').first())
         await states(page, theme, 'select', pane.locator('select').first())
         await states(page, theme, 'segmented', pane.locator('[role="radio"][aria-checked="false"]').first())
-        await states(page, theme, 'navlink', page.locator('.frame-body .nav-rail a').nth(1))
+        await states(page, theme, 'navlink', page.getByTestId('rail-frame').locator('.nav-rail a').nth(1))
         // Inactive item (Queues): rest + hover.
-        const queues = page.locator('.frame-body .nav-rail a[aria-label="Queues"]')
+        const queues = page.getByTestId('rail-frame').locator('.nav-rail a[href="#/queues"]')
         await page.mouse.move(0, 0)
         await frame(page, queues, `state-${theme}-navlink-inactive-rest.png`)
         await queues.hover()
         await frame(page, queues, `state-${theme}-navlink-inactive-hover.png`)
+        await page.mouse.move(0, 0)
+        // Badge states (none / failed / paused / capped / expanded) as one frame.
+        await frame(page, page.getByTestId('rail-states'), `state-${theme}-rail-badges.png`)
+        // Collapsed-rail label flyout on hover.
+        await page.getByTestId('rail-frame').locator('.nav-rail a').nth(1).hover()
+        await frame(page, page.getByTestId('rail-frame'), `state-${theme}-rail-flyout.png`)
         await page.mouse.move(0, 0)
         // A native <select> menu cannot be screenshotted; frame the focused control.
         const sel = pane.locator('select').first()

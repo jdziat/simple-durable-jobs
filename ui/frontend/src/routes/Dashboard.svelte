@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PageHeader from '../lib/components/PageHeader.svelte'
   import { onMount } from 'svelte'
   import { jobsClient } from '../lib/client'
   import { deltaFlash } from '../lib/actions/deltaFlash'
@@ -175,7 +176,7 @@
 </script>
 
 <div class="dashboard">
-  <h2>Dashboard</h2>
+  <PageHeader title="Dashboard" />
 
   {#if statsError.value}
     <div class="error-banner" role="alert">{statsError.value}</div>
@@ -191,7 +192,7 @@
     <section class="chart-section">
       <div class="section-header">
         <div>
-          <h3>Throughput</h3>
+          <h2>Throughput</h2>
           <p>Loading history</p>
         </div>
       </div>
@@ -265,7 +266,7 @@
     <section class="chart-section">
       <div class="section-header chart-header">
         <div>
-          <h3>Throughput {chartQueue ? `- ${chartQueue}` : '- all queues'}</h3>
+          <h2>Throughput {chartQueue ? `- ${chartQueue}` : '- all queues'}</h2>
           <p>Completed and failed terminal jobs over {chartPeriod}</p>
         </div>
         <div class="chart-controls">
@@ -288,7 +289,7 @@
     <section class="top-queues">
       <div class="section-header">
         <div>
-          <h3>Top queues</h3>
+          <h2>Top queues</h2>
           <p>Highest live backlog first</p>
         </div>
         <a class="view-all" href="#/queues">view all -></a>
@@ -332,11 +333,6 @@
   }
 
   .dashboard h2 {
-    font-size: var(--fs-title);
-    font-weight: var(--fw-head);
-  }
-
-  .dashboard h3 {
     color: var(--fg-primary);
     font-size: var(--fs-section);
     font-weight: var(--fw-head);

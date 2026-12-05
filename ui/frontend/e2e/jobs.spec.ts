@@ -7,7 +7,7 @@ test.describe('Jobs Page', () => {
   })
 
   test('shows jobs heading', async ({ page }) => {
-    await expect(page.locator('h2')).toHaveText('Jobs')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Jobs')
   })
 
   test('table loads with jobs', async ({ page }) => {

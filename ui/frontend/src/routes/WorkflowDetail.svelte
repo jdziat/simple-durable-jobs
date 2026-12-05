@@ -3,7 +3,9 @@
   import { jobsClient } from '../lib/client'
   import { toast } from '../lib/stores/toast.svelte'
   import Button from '../lib/components/Button.svelte'
+  import PageHeader from '../lib/components/PageHeader.svelte'
   import StatusBadge from '../lib/components/StatusBadge.svelte'
+  import { formatTitle, notFoundTitle, setDocumentTitle, shortId } from '../lib/pageTitle'
   import WaterfallChart from '../components/WaterfallChart.svelte'
   import type { Job, FanOut } from '../lib/gen/jobs/v1/jobs_pb'
 
@@ -56,6 +58,12 @@
     }
   }
 
+  $effect(() => {
+    if (root) setDocumentTitle(formatTitle(`Workflow ${shortId(id)}`, root.type, root.status))
+    else if (error) setDocumentTitle(notFoundTitle())
+    else setDocumentTitle(formatTitle(`Workflow ${shortId(id)}`))
+  })
+
   onMount(() => {
     void loadWorkflow()
     const interval = setInterval(() => void loadWorkflow(), 5000)
@@ -64,17 +72,15 @@
 </script>
 
 <div class="workflow-detail">
-  <a href="#/workflows" class="back-link">Back to Workflows</a>
-
-  {#if loading}
-    <div class="loading">Loading...</div>
-  {:else if error}
-    <div class="error" role="alert">{error}</div>
-  {:else if root}
-    <div class="header">
-      <h2>{root.type}</h2>
-      <StatusBadge status={root.status} size="md" />
-      <div class="workflow-actions">
+  <PageHeader
+    title={root ? root.type : error ? 'Workflow unavailable' : `Workflow ${shortId(id)}`}
+    breadcrumbs={[{ label: 'Workflows', href: '#/workflows' }, { label: shortId(id), mono: true }]}
+  >
+    {#snippet after()}
+      {#if root}<StatusBadge status={root.status} size="md" />{/if}
+    {/snippet}
+    {#snippet actions()}
+      {#if root}
         {#if confirming}
           <span class="confirm-prompt">Delete this workflow and its {children.length} child job{children.length === 1 ? '' : 's'}?</span>
           <Button variant="destructive" size="sm" disabled={deleting} onclick={deleteWorkflow}>
@@ -84,9 +90,15 @@
         {:else}
           <Button variant="destructive" size="sm" onclick={() => (confirming = true)}>Delete workflow</Button>
         {/if}
-      </div>
-    </div>
+      {/if}
+    {/snippet}
+  </PageHeader>
 
+  {#if loading}
+    <div class="loading">Loading...</div>
+  {:else if error}
+    <div class="error" role="alert">{error}</div>
+  {:else if root}
     <WaterfallChart {root} {fanOuts} {children} onJobClick={handleJobClick} />
   {/if}
 </div>
@@ -96,44 +108,6 @@
     display: grid;
     gap: var(--sp-4);
     max-width: none;
-  }
-
-  .back-link {
-    width: fit-content;
-    color: var(--accent);
-    font-family: var(--font-mono);
-    font-size: var(--fs-label);
-    text-decoration: none;
-  }
-
-  .back-link::before {
-    content: "< ";
-  }
-
-  .back-link:hover,
-  .back-link:focus-visible {
-    text-decoration: underline;
-  }
-
-  .header {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-3);
-    flex-wrap: wrap;
-  }
-
-  .header h2 {
-    margin: 0;
-    color: var(--fg-primary);
-    font-size: var(--fs-title);
-    line-height: var(--lh-dense);
-  }
-
-  .workflow-actions {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
   }
 
   .confirm-prompt {
