@@ -7,6 +7,14 @@ import type { StatsSnapshot } from './stores/stats.svelte'
 
 /** How often the stats store polls GetStats. */
 export const POLL_INTERVAL_MS = 5000
+/**
+ * How long after a change-driven refresh the one settle refresh runs. The server
+ * serves queue-depth stats (GetStats, ListQueues) from a coalescing cache whose
+ * TTL is `defaultHotStatsCacheTTL`, pkg/storage/hot_stats_cache.go:26 (2s). A read
+ * inside that window can still show the pre-change state, so this MUST stay above
+ * the TTL; settle.test.ts parses the Go constant and fails if it does not.
+ */
+export const HOT_STATS_SETTLE_MS = 2200
 /** Data older than this many polls, or any failed poll, is shown as stale. */
 export const STALE_AFTER_POLLS = 3
 export const STALE_AFTER_MS = STALE_AFTER_POLLS * POLL_INTERVAL_MS

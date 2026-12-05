@@ -12,6 +12,8 @@
   import NavRail from './lib/components/NavRail.svelte'
   import Toast from './lib/components/Toast.svelte'
   import { safeDecode, setDocumentTitle, titleForPath } from './lib/pageTitle'
+  import { liveEvents } from './lib/stores/liveEvents.svelte'
+  import { toast } from './lib/stores/toast.svelte'
   import { start as startStats, stats, stop as stopStats } from './lib/stores/stats.svelte'
 
   let currentPath = $state(window.location.hash.slice(1) || '/')
@@ -112,6 +114,10 @@
 
   onMount(() => {
     startStats()
+    // One stream per tab, shared by every route; routes subscribe, they never connect.
+    liveEvents.start()
+    // Pause is per page load. If the reader left lists frozen, say that they are live again.
+    if (liveEvents.consumeResumedNotice()) toast.push({ kind: 'info', msg: 'Live updates resumed' })
     window.addEventListener('hashchange', handleHashChange)
     window.addEventListener('keydown', handleGlobalKeydown)
     handleHashChange()
@@ -119,6 +125,7 @@
       window.removeEventListener('hashchange', handleHashChange)
       window.removeEventListener('keydown', handleGlobalKeydown)
       stopStats()
+      liveEvents.stop()
     }
   })
 

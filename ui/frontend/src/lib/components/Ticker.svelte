@@ -7,7 +7,8 @@
   import { density, toggleDensity } from '../stores/density.svelte'
   import { theme, toggleTheme } from '../stores/theme.svelte'
   import { lastUpdated, polling } from '../stores/stats.svelte'
-  import { STALE_AFTER_MS } from '../statusStrip'
+  import { POLL_INTERVAL_MS, STALE_AFTER_MS, formatAge } from '../statusStrip'
+  import { liveEvents } from '../stores/liveEvents.svelte'
 
   const appName = import.meta.env.VITE_APP_NAME ?? 'Durable Jobs'
   const env = import.meta.env.VITE_APP_ENV as 'prod' | 'staging' | 'dev' | undefined
@@ -17,7 +18,51 @@
   let clock: ReturnType<typeof setInterval> | null = null
   let ageMs = $derived(lastUpdated.value > 0 ? now - lastUpdated.value : Number.POSITIVE_INFINITY)
   let stale = $derived(ageMs > STALE_AFTER_MS)
-  let heartbeatText = $derived(lastUpdated.value > 0 ? `${stale ? 'last update' : 'updated'} ${relative(lastUpdated.value).replace(' ago', '')} ago` : 'awaiting update')
+  let paused = $derived(liveEvents.paused)
+  let heartbeatText = $derived(paused ? `lists frozen at ${absolute(liveEvents.pausedAt)}` : lastUpdated.value > 0 ? `${stale ? 'last update' : 'updated'} ${relative(lastUpdated.value).replace(' ago', '')} ago` : 'awaiting update')
+  let liveMode = $derived(liveEvents.mode)
+  // The visible word names the state; the accessible name STARTS with that exact
+  // word (WCAG 2.5.3) and then says what a click does. The name changes with the
+  // state, so there is no aria-pressed: a pressed state plus a changing name would
+  // be announced twice.
+  let liveWord = $derived(
+    liveMode === 'live' ? 'Live'
+      : liveMode === 'polling' ? `Polling ${POLL_INTERVAL_MS / 1000}s`
+        : liveMode === 'paused' ? 'Lists paused'
+          : 'Reconnecting',
+  )
+  let liveHint = $derived(
+    liveMode === 'live' ? 'Live: changes arrive as they happen, and the server sends a heartbeat every 10s. With nothing heard for 25s (or from an older server with no heartbeat) this reads Polling. Click to freeze the lists.'
+      : liveMode === 'polling' ? `Not live: the stream is down, or nothing (not even a heartbeat) has been heard for 25s, so lists refresh every ${POLL_INTERVAL_MS / 1000}s. Click to freeze the lists.`
+        : liveMode === 'paused' ? 'The lists are frozen so you can read them. The status bar still updates. Click to resume live updates.'
+          : 'Connecting the live stream; lists refresh every 5s meanwhile. Click to freeze the lists.',
+  )
+  let liveLabel = $derived(`${liveWord}. ${liveMode === 'paused' ? 'Resume live updates' : 'Pause live updates'}`)
+
+  // The compact age is the only freshness cue at 375 (the line and the text are
+  // gone), so it must not vouch for a state the stream is not providing: frozen
+  // says "frozen", and anything not live says "last Ns" (never a bare, reassuring
+  // "0s").
+  let compactAge = $derived(
+    paused ? 'frozen'
+      : lastUpdated.value === 0 ? '\u2013'
+        : liveMode === 'live' ? formatAge(ageMs)
+          : `last ${formatAge(Math.max(ageMs, 1000))}`,
+  )
+
+  // Announce a change of mode politely, once, never on first render or per poll.
+  let announcement = $state('')
+  let previousMode: string | null = null
+  $effect(() => {
+    const mode = liveMode
+    if (previousMode !== null && mode !== previousMode) {
+      announcement = mode === 'paused' ? 'Lists paused. The status bar still updates.'
+        : mode === 'live' ? 'Live updates on.'
+          : mode === 'polling' ? `Live stream unavailable. Refreshing every ${POLL_INTERVAL_MS / 1000} seconds.`
+            : 'Reconnecting the live stream.'
+    }
+    previousMode = mode
+  })
   let clockText = $derived(absolute(now))
   // The visible word names the current state; the name starts with it (WCAG label in name).
   let densityWord = $derived(density.value === 'dense' ? 'Compact' : 'Comfortable')
@@ -58,19 +103,26 @@
       <span class="version">{version}</span>
     {/if}
     <span class="clock"><span class="ticker-label">Local</span> {clockText}</span>
-    <span class:stale class:polling={polling.value} class="heartbeat" aria-live={stale ? 'polite' : 'off'}>
+    <span class:stale class:degraded={liveMode !== 'live'} class:polling={polling.value} class="heartbeat" aria-live={stale ? 'polite' : 'off'}>
       <span class="heartbeat-line"></span>
       <span class="heartbeat-dot"></span>
-      <span>{heartbeatText}</span>
+      <span class="heartbeat-age" aria-hidden="true">{compactAge}</span>
+      <span class="heartbeat-text">{heartbeatText}</span>
     </span>
   </div>
   <ShellStatus {now} />
   <div class="ticker-right">
+    <!-- Connection state in words, and the one control that freezes lists for reading. -->
+    <button class="icon-button live-toggle" class:paused={liveMode === 'paused'} data-mode={liveMode} type="button" onclick={() => liveEvents.togglePaused()} title={liveHint} aria-label={liveLabel} data-testid="live-toggle">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span class="live-word" aria-hidden="true">{liveWord}</span>
+    </button>
     <!-- Says what it is in words (Compact / Comfortable); the px figures live in the tooltip. -->
     <button class="icon-button density-toggle" type="button" onclick={toggleDensity} title={densityHint} aria-label={densityLabel}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons.rows} /></svg>
       <span aria-hidden="true">{densityWord}</span>
     </button>
+    <span class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-testid="live-announcer">{announcement}</span>
     <button class="icon-button theme-toggle" type="button" onclick={toggleTheme} title="Toggle theme" aria-label="Toggle theme">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={theme.value === 'dark' ? icons.sun : icons.moon} /></svg>
     </button>
@@ -159,6 +211,17 @@
     background: var(--accent);
   }
 
+  .heartbeat-age {
+    display: none;
+  }
+
+  /* Not streaming (reconnecting, polling or frozen): the dot is hollow, so it
+     does not vouch for freshness the stream is not providing. */
+  .heartbeat.degraded .heartbeat-dot {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px currentColor;
+  }
+
   .heartbeat.polling .heartbeat-line {
     animation: heartbeat var(--dur-quick) var(--ease) infinite alternate;
   }
@@ -232,6 +295,53 @@
     stroke-linejoin: round;
   }
 
+  .live-toggle {
+    gap: var(--sp-2);
+    padding: 0 var(--sp-2);
+    /* Sized for the longest label ("Reconnecting") so the chips beside it do not
+       shift when the mode changes. */
+    /* 12ch of text + dot (8px at its widest) + gap + padding both sides + borders, with slack. */
+    min-width: calc(12ch + 8px + var(--sp-2) * 4 + 2px + 6px);
+    justify-content: flex-start;
+    font-size: var(--fs-micro);
+  }
+
+  .live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-round);
+    background: var(--accent);
+  }
+
+  /* Reconnecting and polling are not "live": hollow dot, so the state is not colour alone. */
+  .live-toggle[data-mode='reconnecting'] .live-dot,
+  .live-toggle[data-mode='polling'] .live-dot {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px currentColor;
+  }
+
+  .live-toggle[data-mode='reconnecting'] .live-dot {
+    animation: heartbeat var(--dur-quick) var(--ease) infinite alternate;
+  }
+
+  /* Frozen reads as a different kind of control, not just different words:
+     warn-tinted fill and a dashed edge with an inner line (2px of edge in all).
+     The border stays 1px so the control's width does not change. */
+  .live-toggle.paused {
+    color: var(--fg-primary);
+    border: 1px dashed var(--sig-warn);
+    box-shadow: inset 0 0 0 1px var(--sig-warn);
+    background: color-mix(in srgb, var(--sig-warn) 18%, var(--bg-raised));
+  }
+
+  .live-toggle.paused .live-dot {
+    /* Two bars: a pause glyph, so the frozen state is not colour alone. */
+    border-radius: 0;
+    width: 8px;
+    height: 10px;
+    background: linear-gradient(90deg, currentColor 0 3px, transparent 3px 5px, currentColor 5px 8px);
+  }
+
   .density-toggle {
     gap: var(--sp-1);
     padding: 0 var(--sp-2);
@@ -293,7 +403,7 @@
       display: none;
     }
 
-    .heartbeat > span:last-child {
+    .heartbeat > .heartbeat-text {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -303,6 +413,20 @@
 
     .ticker-right {
       flex: 0 0 auto;
+    }
+
+    .live-toggle,
+    .theme-toggle {
+      min-height: var(--ctl-touch);
+    }
+
+    .theme-toggle {
+      min-width: var(--ctl-touch);
+    }
+
+    /* The line is gone at this width; the age keeps freshness a number, not only a dot. */
+    .heartbeat-age {
+      display: inline;
     }
   }
 </style>

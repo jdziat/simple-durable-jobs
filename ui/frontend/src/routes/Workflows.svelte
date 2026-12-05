@@ -8,6 +8,8 @@
   import RelativeTime from '../lib/components/RelativeTime.svelte'
   import Select from '../lib/components/Select.svelte'
   import StatusBadge from '../lib/components/StatusBadge.svelte'
+  import { createResetDebounce, createResource } from '../lib/stores/resource.svelte'
+  import { bindLive, isJobEvent, liveFrozen, routePollMs } from '../lib/stores/liveEvents.svelte'
 
   type WorkflowItem = {
     rootJobId: string
@@ -45,16 +47,53 @@
     { value: 'progress', label: 'Most progress' },
   ]
 
-  let workflows = $state<WorkflowItem[]>([])
-  let loading = $state(true)
-  let latestLoadId = 0
-  let error = $state<string | null>(null)
-  let total = $state(0)
   let page = $state(1)
   let searchQuery = $state('')
   let statusFilter = $state('')
   let sortKey = $state<SortKey>('age')
-  let filterTimer: ReturnType<typeof setTimeout> | null = null
+
+  type WorkflowPage = { items: WorkflowItem[]; total: number }
+
+  // page, limit and statusFilter are read when the request is made.
+  const workflowsRes = createResource<WorkflowPage>({
+    fetcher: async (signal) => {
+      const response = await jobsClient.listWorkflows({ page, limit, status: statusFilter }, { signal })
+      const items = response.workflows.map(wf => {
+        const totalJobs = Math.max(0, wf.totalJobs)
+        // Clamp every segment against a remaining-track budget so the four
+        // widths can never sum past 100%, even if a buggy/racing backend
+        // rollup reports completed+failed > total (invariant violation).
+        let budget = totalJobs
+        const completedJobs = Math.min(Math.max(0, wf.completedJobs), budget)
+        budget -= completedJobs
+        const failedJobs = Math.min(Math.max(0, wf.failedJobs), budget)
+        budget -= failedJobs
+        const segmentRunningJobs = Math.min(Math.max(0, wf.runningJobs), budget)
+        const runningJobs = Math.max(0, wf.runningJobs)
+        const pendingJobs = Math.max(0, totalJobs - completedJobs - failedJobs - segmentRunningJobs)
+        return {
+          rootJobId: wf.rootJob?.id ?? '',
+          rootJobType: wf.rootJob?.type ?? '',
+          rootJobStatus: wf.rootJob?.status ?? '',
+          totalJobs,
+          completedJobs,
+          failedJobs,
+          runningJobs,
+          segmentRunningJobs,
+          pendingJobs,
+          strategy: wf.strategy,
+          createdAt: toDate(wf.rootJob?.createdAt),
+        }
+      })
+      return { items, total: Number(response.total) }
+    },
+    intervalMs: routePollMs,
+    frozen: liveFrozen,
+  })
+  let workflows = $derived(workflowsRes.data?.items ?? [])
+  let total = $derived(workflowsRes.data?.total ?? 0)
+  let loading = $derived(workflowsRes.loading)
+  let error = $derived(workflowsRes.error)
 
   let totalPages = $derived(Math.max(1, Math.ceil(total / limit)))
   let rangeStart = $derived(total === 0 ? 0 : Math.min((page - 1) * limit + 1, total))
@@ -105,17 +144,18 @@
     page = Math.max(1, Number(params.get('page') || 1) || 1)
   }
 
+  const applyFilters = createResetDebounce((resetPage) => {
+    if (resetPage) page = 1
+    syncHash()
+    void loadWorkflows()
+  }, 250)
+
   function scheduleApply(resetPage = true) {
-    if (filterTimer) clearTimeout(filterTimer)
-    filterTimer = setTimeout(() => {
-      if (resetPage) page = 1
-      syncHash()
-      void loadWorkflows()
-    }, 250)
+    applyFilters.call(resetPage)
   }
 
   function clearFilters() {
-    if (filterTimer) clearTimeout(filterTimer)
+    applyFilters.cancel()
     searchQuery = ''
     statusFilter = ''
     sortKey = 'age'
@@ -124,48 +164,11 @@
     void loadWorkflows()
   }
 
-  async function loadWorkflows(background = false) {
-    const requestId = ++latestLoadId
-    try {
-      // Page and filter changes show skeletons; the 5s poll refreshes in place.
-      if (!background) loading = true
-      error = null
-      const response = await jobsClient.listWorkflows({ page, limit, status: statusFilter })
-      if (requestId !== latestLoadId) return
-      workflows = response.workflows.map(wf => {
-        const totalJobs = Math.max(0, wf.totalJobs)
-        // Clamp every segment against a remaining-track budget so the four
-        // widths can never sum past 100%, even if a buggy/racing backend
-        // rollup reports completed+failed > total (invariant violation).
-        let budget = totalJobs
-        const completedJobs = Math.min(Math.max(0, wf.completedJobs), budget)
-        budget -= completedJobs
-        const failedJobs = Math.min(Math.max(0, wf.failedJobs), budget)
-        budget -= failedJobs
-        const segmentRunningJobs = Math.min(Math.max(0, wf.runningJobs), budget)
-        const runningJobs = Math.max(0, wf.runningJobs)
-        const pendingJobs = Math.max(0, totalJobs - completedJobs - failedJobs - segmentRunningJobs)
-        return {
-          rootJobId: wf.rootJob?.id ?? '',
-          rootJobType: wf.rootJob?.type ?? '',
-          rootJobStatus: wf.rootJob?.status ?? '',
-          totalJobs,
-          completedJobs,
-          failedJobs,
-          runningJobs,
-          segmentRunningJobs,
-          pendingJobs,
-          strategy: wf.strategy,
-          createdAt: toDate(wf.rootJob?.createdAt),
-        }
-      })
-      total = Number(response.total)
-    } catch (e) {
-      if (requestId !== latestLoadId) return
-      error = e instanceof Error ? e.message : 'Failed to load workflows'
-    } finally {
-      if (requestId === latestLoadId) loading = false
-    }
+
+  // Page and filter changes supersede any in-flight request and show skeletons;
+  // the background poll and live events refresh in place.
+  function loadWorkflows() {
+    return workflowsRes.refresh({ restart: true, foreground: true })
   }
 
   function progressPct(wf: WorkflowItem): number {
@@ -199,11 +202,12 @@
 
   onMount(() => {
     seedFromHash()
-    void loadWorkflows()
-    const interval = setInterval(() => void loadWorkflows(true), 5000)
+    workflowsRes.start()
+    const unbind = bindLive(workflowsRes, isJobEvent)
     return () => {
-      clearInterval(interval)
-      if (filterTimer) clearTimeout(filterTimer)
+      unbind()
+      applyFilters.cancel()
+      workflowsRes.dispose()
     }
   })
 </script>

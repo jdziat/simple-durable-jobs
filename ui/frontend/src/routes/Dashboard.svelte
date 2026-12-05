@@ -11,6 +11,9 @@
   import SegmentedControl from '../lib/components/SegmentedControl.svelte'
   import Sparkline from '../lib/components/Sparkline.svelte'
   import { error as statsError, start, stats, stop, type QueueStat } from '../lib/stores/stats.svelte'
+  import { createResource } from '../lib/stores/resource.svelte'
+  import { HOT_STATS_SETTLE_MS } from '../lib/statusStrip'
+  import { bindLive, isJobOrQueueEvent, liveFrozen, routePollMs } from '../lib/stores/liveEvents.svelte'
 
   type ProtoTimestamp = { toDate?: () => Date }
 
@@ -18,10 +21,53 @@
 
   let chartPeriod = $state<Period>('1h')
   let chartQueue = $state('')
-  let history = $state<HistorySeries>({ completed: [], failed: [], labels: [] })
-  let queueSparklines = $state<Record<string, number[]>>({})
-  let queueOldestPendingAt = $state<Record<string, Date>>({})
-  let historyError = $state<string | null>(null)
+  type HistoryData = { history: HistorySeries; sparklines: Record<string, number[]> }
+
+  // The chart's period/queue and the top-queue list are read when the request is
+  // made, so a restart after a selector change asks the new question.
+  const historyRes = createResource<HistoryData>({
+    fetcher: async (signal) => {
+      // Captured before any await: topQueues is derived from live stats and can
+      // change while the requests are in flight, which would pair a response with
+      // the wrong queue's name.
+      const period = chartPeriod
+      const names = topQueues.map(queue => queue.name)
+      const [main, ...queueHistories] = await Promise.all([
+        jobsClient.getStatsHistory({ period, queue: chartQueue }, { signal }),
+        ...names.map(name => jobsClient.getStatsHistory({ period, queue: name }, { signal })),
+      ])
+      return {
+        history: mergeHistory(main.completed, main.failed),
+        sparklines: Object.fromEntries(queueHistories.map((queueHistory, index) => {
+          const merged = mergeHistory(queueHistory.completed, queueHistory.failed)
+          return [
+            names[index] ?? '',
+            merged.completed.map((value, pointIndex) => value + merged.failed[pointIndex]),
+          ]
+        }).filter(([name]) => name !== '')),
+      }
+    },
+    intervalMs: routePollMs,
+    settleAfterMs: HOT_STATS_SETTLE_MS,
+    frozen: liveFrozen,
+  })
+  const oldestRes = createResource<Record<string, Date>>({
+    fetcher: async (signal) => {
+      const response = await jobsClient.listQueues({}, { signal })
+      return Object.fromEntries(response.queues.map(queue => {
+        const oldest = toDate(queue.oldestPendingAt)
+        return oldest ? [queue.name, oldest] : null
+      }).filter((entry): entry is [string, Date] => entry !== null))
+    },
+    intervalMs: routePollMs,
+    settleAfterMs: HOT_STATS_SETTLE_MS,
+    frozen: liveFrozen,
+  })
+  let history = $derived<HistorySeries>(historyRes.data?.history ?? { completed: [], failed: [], labels: [] })
+  let queueSparklines = $derived(historyRes.data?.sparklines ?? {})
+  // A failed ListQueues shows no oldest-pending rather than a stale one.
+  let queueOldestPendingAt = $derived(oldestRes.error ? {} : (oldestRes.data ?? {}))
+  let historyError = $derived(historyRes.error)
   let failedGlow = $state(false)
   let queueFailureGlow = $state<Set<string>>(new Set())
 
@@ -110,48 +156,14 @@
     return values.reduce((oldest, value) => value.getTime() < oldest.getTime() ? value : oldest)
   }
 
-  async function loadQueueOldestPendingAt() {
-    try {
-      const response = await jobsClient.listQueues({})
-      queueOldestPendingAt = Object.fromEntries(response.queues.map(queue => {
-        const oldest = toDate(queue.oldestPendingAt)
-        return oldest ? [queue.name, oldest] : null
-      }).filter((entry): entry is [string, Date] => entry !== null))
-    } catch {
-      queueOldestPendingAt = {}
-    }
-  }
-
-  async function loadStatsHistory() {
-    try {
-      const [main, ...queueHistories] = await Promise.all([
-        jobsClient.getStatsHistory({ period: chartPeriod, queue: chartQueue }),
-        ...topQueues.map(queue => jobsClient.getStatsHistory({ period: chartPeriod, queue: queue.name })),
-      ])
-
-      history = mergeHistory(main.completed, main.failed)
-
-      queueSparklines = Object.fromEntries(queueHistories.map((queueHistory, index) => {
-        const merged = mergeHistory(queueHistory.completed, queueHistory.failed)
-        return [
-          topQueues[index]?.name ?? '',
-          merged.completed.map((value, pointIndex) => value + merged.failed[pointIndex]),
-        ]
-      }).filter(([name]) => name !== ''))
-      historyError = null
-    } catch (e) {
-      historyError = e instanceof Error ? e.message : 'Failed to load stats history'
-    }
-  }
-
   function switchPeriod(period: string) {
     chartPeriod = period as Period
-    void loadStatsHistory()
+    void historyRes.refresh({ restart: true })
   }
 
   function switchQueue(queue: string) {
     chartQueue = queue
-    void loadStatsHistory()
+    void historyRes.refresh({ restart: true })
   }
 
   function openQueue(queue: string) {
@@ -160,15 +172,16 @@
 
   onMount(() => {
     start()
-    void loadStatsHistory()
-    void loadQueueOldestPendingAt()
-    const interval = setInterval(() => {
-      void loadStatsHistory()
-      void loadQueueOldestPendingAt()
-    }, 5000)
+    historyRes.start()
+    oldestRes.start()
+    const unbindHistory = bindLive(historyRes, isJobOrQueueEvent, 500)
+    const unbindOldest = bindLive(oldestRes, isJobOrQueueEvent, 500)
 
     return () => {
-      clearInterval(interval)
+      unbindHistory()
+      unbindOldest()
+      historyRes.dispose()
+      oldestRes.dispose()
       if (glowTimer) clearTimeout(glowTimer)
       stop()
     }

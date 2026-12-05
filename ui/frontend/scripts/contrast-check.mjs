@@ -179,6 +179,13 @@ const NAV_ACTIVE_FILL = 'color-mix(in srgb, var(--accent) 14%, var(--bg-base))'
 pairs.push(['--accent', '--bg-base', UI, 'active nav bar vs rail surface (non-text)'])
 pairs.push(['--fg-primary', NAV_ACTIVE_FILL, TEXT, 'active nav label on its tile fill'])
 pairs.push(['--accent', NAV_ACTIVE_FILL, UI, 'active nav bar vs its tile fill (non-text)'])
+// The "Lists paused" toggle: its dashed warn edge against the warn-tinted fill it sits on (Ticker.svelte .live-toggle.paused).
+// FrozenNotice.svelte: body and detail text on its warn-tinted fill.
+const FROZEN_FILL = 'color-mix(in srgb, var(--sig-warn) 12%, var(--bg-base))'
+pairs.push(['--fg-primary', FROZEN_FILL, TEXT, 'frozen notice text on its tinted fill'])
+pairs.push(['--fg-secondary', FROZEN_FILL, TEXT, 'frozen notice detail on its tinted fill'])
+pairs.push(['--fg-primary', 'color-mix(in srgb, var(--sig-warn) 18%, var(--bg-raised))', TEXT, 'paused toggle label on its tinted fill'])
+pairs.push(['--sig-warn', 'color-mix(in srgb, var(--sig-warn) 18%, var(--bg-raised))', UI, 'paused toggle edge vs its tinted fill (non-text)'])
 
 // Button hover/active mixes are read from Button.svelte so the check cannot
 // drift from the real declarations.

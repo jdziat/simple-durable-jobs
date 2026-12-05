@@ -6,36 +6,38 @@
   import PageHeader from '../lib/components/PageHeader.svelte'
   import StatusBadge from '../lib/components/StatusBadge.svelte'
   import { formatTitle, notFoundTitle, setDocumentTitle, shortId } from '../lib/pageTitle'
+  import { isNotFound } from '../lib/rpcErrors'
+  import { createResource, type Resource } from '../lib/stores/resource.svelte'
+  import { bindLive, isJobEvent, liveFrozen, routePollMs } from '../lib/stores/liveEvents.svelte'
   import WaterfallChart from '../components/WaterfallChart.svelte'
   import type { Job, FanOut } from '../lib/gen/jobs/v1/jobs_pb'
 
   let { id, navigate }: { id: string; navigate: (path: string) => void } = $props()
 
-  let root = $state<Job | null>(null)
-  let fanOuts = $state<FanOut[]>([])
-  let children = $state<Job[]>([])
-  let loading = $state(true)
-  let error = $state<string | null>(null)
+  // root is null when the workflow does not exist: a terminal answer, so the page
+  // stops polling instead of retrying (and re-reporting) a failure forever.
+  type WorkflowData = { root: Job | null; fanOuts: FanOut[]; children: Job[] }
+
+  const workflowRes: Resource<WorkflowData> = createResource<WorkflowData>({
+    fetcher: async (signal) => {
+      try {
+        const response = await jobsClient.getWorkflow({ jobId: id }, { signal })
+        return { root: response.root ?? null, fanOuts: response.fanOuts, children: response.children }
+      } catch (e) {
+        if (isNotFound(e)) return { root: null, fanOuts: [], children: [] }
+        throw e
+      }
+    },
+    intervalMs: (): number => (workflowRes.data && !workflowRes.data.root ? 0 : routePollMs()),
+    frozen: liveFrozen,
+  })
+  let root = $derived(workflowRes.data?.root ?? null)
+  let fanOuts = $derived(workflowRes.data?.fanOuts ?? [])
+  let children = $derived(workflowRes.data?.children ?? [])
+  let loading = $derived(workflowRes.loading)
+  let error = $derived(workflowRes.error ?? (workflowRes.data && !workflowRes.data.root ? 'Workflow not found' : null))
   let confirming = $state(false)
   let deleting = $state(false)
-
-  async function loadWorkflow() {
-    try {
-      const response = await jobsClient.getWorkflow({ jobId: id })
-      if (response.root) {
-        root = response.root
-        fanOuts = response.fanOuts
-        children = response.children
-        error = null
-      } else {
-        error = 'Workflow not found'
-      }
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to load workflow'
-    } finally {
-      loading = false
-    }
-  }
 
   function handleJobClick(jobId: string) {
     navigate(`#/jobs/${jobId}`)
@@ -65,9 +67,12 @@
   })
 
   onMount(() => {
-    void loadWorkflow()
-    const interval = setInterval(() => void loadWorkflow(), 5000)
-    return () => clearInterval(interval)
+    workflowRes.start()
+    const unbind = bindLive(workflowRes, isJobEvent)
+    return () => {
+      unbind()
+      workflowRes.dispose()
+    }
   })
 </script>
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import PageHeader from '../lib/components/PageHeader.svelte'
-  import { onDestroy, onMount } from 'svelte'
+  import { onMount } from 'svelte'
   import { jobsClient } from '../lib/client'
   import DataTable, { type Column } from '../lib/components/DataTable.svelte'
   import EmptyState from '../lib/components/EmptyState.svelte'
@@ -8,7 +8,11 @@
   import RelativeTime from '../lib/components/RelativeTime.svelte'
   import { cronToProse } from '../lib/cron'
   import { absolute, countdown } from '../lib/time'
+  import { POLL_INTERVAL_MS } from '../lib/statusStrip'
   import { toast } from '../lib/stores/toast.svelte'
+  import { createErrorNotifier } from '../lib/stores/errorNotifier'
+  import { createResource } from '../lib/stores/resource.svelte'
+  import { bindLive, liveFrozen } from '../lib/stores/liveEvents.svelte'
 
   type TimeValue = Date | null
   type SortableScheduleKey = 'name' | 'schedule' | 'queue' | 'nextRun' | 'lastRun'
@@ -36,16 +40,40 @@
     { key: 'health', label: 'Health' },
   ]
 
-  let scheduledJobs = $state<ScheduledJob[]>([])
-  let loading = $state(true)
-  let error = $state<string | null>(null)
+  const scheduledRes = createResource<ScheduledJob[]>({
+    fetcher: async (signal) => {
+      const response = await jobsClient.listScheduledJobs({}, { signal })
+      return response.jobs.map(job => ({
+        name: job.name,
+        schedule: job.schedule,
+        scheduleProse: cronToProse(job.schedule),
+        queue: job.queue,
+        nextRun: toDate(job.nextRun),
+        lastRun: toDate(job.lastRun),
+        overdue: job.overdue,
+        missedFires: Number(job.missedFires),
+        neverFires: job.neverFires,
+        expectedLastRun: toDate(job.expectedLastRun),
+      }))
+    },
+    // Not routePollMs: nothing on the event stream announces a cron boundary or a
+    // schedule edit, so next-run/last-run only stay true by polling. Keep it at 5s
+    // even while the stream is live.
+    intervalMs: POLL_INTERVAL_MS,
+    frozen: liveFrozen,
+  })
+  let scheduledJobs = $derived(scheduledRes.data ?? [])
+  let loading = $derived(scheduledRes.loading)
+  let error = $derived(scheduledRes.error)
+  // Toast once per new failure, not on every failed poll.
+  const notifyError = createErrorNotifier((msg) => toast.push({ kind: 'err', msg }))
+  $effect(() => notifyError(scheduledRes.error))
   let sortKey = $state<SortableScheduleKey>('nextRun')
   let sortDir = $state<'asc' | 'desc'>('asc')
   let filterName = $state('')
   let filterQueue = $state('')
   let now = $state(Date.now())
   let tickTimer: ReturnType<typeof setInterval> | null = null
-  let pollTimer: ReturnType<typeof setInterval> | null = null
 
   let filteredJobs = $derived(
     scheduledJobs.filter(job => {
@@ -90,31 +118,6 @@
     }
   }
 
-  async function loadScheduledJobs(showLoading = false) {
-    if (showLoading) loading = true
-    error = null
-    try {
-      const response = await jobsClient.listScheduledJobs({})
-      scheduledJobs = response.jobs.map(job => ({
-        name: job.name,
-        schedule: job.schedule,
-        scheduleProse: cronToProse(job.schedule),
-        queue: job.queue,
-        nextRun: toDate(job.nextRun),
-        lastRun: toDate(job.lastRun),
-        overdue: job.overdue,
-        missedFires: Number(job.missedFires),
-        neverFires: job.neverFires,
-        expectedLastRun: toDate(job.expectedLastRun),
-      }))
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to load scheduled jobs'
-      toast.push({ kind: 'err', msg: error })
-    } finally {
-      loading = false
-    }
-  }
-
   function nextRunLabel(ts: TimeValue): string {
     now
     if (!ts) return '—'
@@ -135,18 +138,20 @@
   }
 
   onMount(() => {
-    loadScheduledJobs(true)
+    scheduledRes.start()
+    // No job-event binding: nothing on the stream announces a cron boundary or a
+    // schedule edit, and a busy queue would turn every job event into a refetch of
+    // this list. The 5s poll keeps it true; a resume from paused still catches up.
+    const unbind = bindLive(scheduledRes, () => false)
     tickTimer = setInterval(() => {
       now = Date.now()
     }, 1000)
-    pollTimer = setInterval(() => {
-      loadScheduledJobs()
-    }, 5000)
-  })
-
-  onDestroy(() => {
-    if (tickTimer) clearInterval(tickTimer)
-    if (pollTimer) clearInterval(pollTimer)
+    return () => {
+      unbind()
+      scheduledRes.dispose()
+      if (tickTimer) clearInterval(tickTimer)
+      tickTimer = null
+    }
   })
 </script>
 

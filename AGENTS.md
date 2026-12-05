@@ -48,6 +48,7 @@ The project uses a layered architecture with a root facade pattern:
 - The UI handler is mounted via `ui.Handler(storage, opts...)` and serves both API and static assets.
 - Stats collector subscribes to queue events and periodically snapshots queue depth.
 - Stream limits: max 50 concurrent `WatchEvents` streams (atomic counter).
+- `WatchEvents` sends an `Event{Type:"heartbeat"}` right after admission (flushes headers) and every `watchHeartbeatInterval` (10s), bypassing the queue filter; the dashboard treats it as liveness evidence only (2.5x the interval, 25s, of silence leaves "Live") and never as a job/queue event.
 - Fallback queries are capped to prevent OOM (1000 jobs per status).
 
 ## Adding New Features

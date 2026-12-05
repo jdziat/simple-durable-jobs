@@ -1,6 +1,6 @@
 <script lang="ts">
   import PageHeader from '../lib/components/PageHeader.svelte'
-  import { onDestroy, onMount } from 'svelte'
+  import { onMount } from 'svelte'
   import { jobsClient } from '../lib/client'
   import { deltaFlash } from '../lib/actions/deltaFlash'
   import AgeHeat from '../lib/components/AgeHeat.svelte'
@@ -13,6 +13,10 @@
   import StatusBadge from '../lib/components/StatusBadge.svelte'
   import { statusToken } from '../lib/status'
   import { toast } from '../lib/stores/toast.svelte'
+  import { createErrorNotifier } from '../lib/stores/errorNotifier'
+  import { createResource } from '../lib/stores/resource.svelte'
+  import { HOT_STATS_SETTLE_MS } from '../lib/statusStrip'
+  import { bindLive, isJobOrQueueEvent, liveFrozen, routePollMs } from '../lib/stores/liveEvents.svelte'
 
   type QueueCountKey = 'pending' | 'running' | 'retrying' | 'waiting' | 'completed' | 'failed' | 'paused' | 'cancelled' | 'total'
   type SortableQueueKey = 'name' | QueueCountKey
@@ -58,14 +62,52 @@
     { key: 'actions', label: 'Actions' },
   ]
 
-  let queues = $state<QueueItem[]>([])
-  let loading = $state(true)
-  let error = $state<string | null>(null)
+  const queuesRes = createResource<QueueItem[]>({
+    fetcher: async (signal) => {
+      const response = await jobsClient.listQueues({}, { signal })
+      return response.queues.map(q => {
+        const pending = numberValue(q.pending)
+        const running = numberValue(q.running)
+        const completed = numberValue(q.completed)
+        const failed = numberValue(q.failed)
+        const paused = numberValue(q.paused)
+        const retrying = numberValue(q.retrying)
+        const waiting = numberValue(q.waiting)
+        const cancelled = numberValue(q.cancelled)
+        return {
+          name: q.name,
+          pending,
+          running,
+          completed,
+          failed,
+          paused,
+          retrying,
+          waiting,
+          cancelled,
+          total: pending + running + retrying + waiting + completed + failed + paused + cancelled,
+          isPaused: q.isPaused,
+          oldestPendingAt: toDate(q.oldestPendingAt),
+          // Honest micro-chart: QueueStats exposes only a point-in-time status
+          // distribution, not throughput history. This snapshot is labeled as
+          // composition so it cannot be mistaken for fabricated time-series data.
+          composition: [pending, running, retrying, waiting, completed, failed, paused, cancelled],
+        }
+      })
+    },
+    intervalMs: routePollMs,
+    settleAfterMs: HOT_STATS_SETTLE_MS,
+    frozen: liveFrozen,
+  })
+  let queues = $derived(queuesRes.data ?? [])
+  let loading = $derived(queuesRes.loading)
+  let error = $derived(queuesRes.error)
+  // Toast once per new failure, not on every failed poll.
+  const notifyError = createErrorNotifier((msg) => toast.push({ kind: 'err', msg }))
+  $effect(() => notifyError(queuesRes.error))
   let sortKey = $state<SortableQueueKey>('name')
   let sortDir = $state<'asc' | 'desc'>('asc')
   let filterName = $state('')
   let confirmState = $state<ConfirmState>(null)
-  let pollTimer: ReturnType<typeof setInterval> | null = null
 
   let filteredQueues = $derived(
     queues.filter(q => filterName === '' || q.name.toLowerCase().includes(filterName.toLowerCase()))
@@ -120,45 +162,10 @@
     }
   }
 
-  async function loadQueues(showLoading = false) {
-    if (showLoading) loading = true
-    error = null
-    try {
-      const response = await jobsClient.listQueues({})
-      queues = response.queues.map(q => {
-        const pending = numberValue(q.pending)
-        const running = numberValue(q.running)
-        const completed = numberValue(q.completed)
-        const failed = numberValue(q.failed)
-        const paused = numberValue(q.paused)
-        const retrying = numberValue(q.retrying)
-        const waiting = numberValue(q.waiting)
-        const cancelled = numberValue(q.cancelled)
-        return {
-          name: q.name,
-          pending,
-          running,
-          completed,
-          failed,
-          paused,
-          retrying,
-          waiting,
-          cancelled,
-          total: pending + running + retrying + waiting + completed + failed + paused + cancelled,
-          isPaused: q.isPaused,
-          oldestPendingAt: toDate(q.oldestPendingAt),
-          // Honest micro-chart: QueueStats exposes only a point-in-time status
-          // distribution, not throughput history. This snapshot is labeled as
-          // composition so it cannot be mistaken for fabricated time-series data.
-          composition: [pending, running, retrying, waiting, completed, failed, paused, cancelled],
-        }
-      })
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to load queues'
-      toast.push({ kind: 'err', msg: error })
-    } finally {
-      loading = false
-    }
+  async function loadQueues() {
+    // settle: ListQueues is served from the server's 2s stats cache, so a read
+    // right after a pause/resume/purge can still show the old state.
+    await queuesRes.refresh({ restart: true, settle: true })
   }
 
   async function pauseQueue(name: string) {
@@ -214,14 +221,12 @@
   }
 
   onMount(() => {
-    loadQueues(true)
-    pollTimer = setInterval(() => {
-      loadQueues()
-    }, 5000)
-  })
-
-  onDestroy(() => {
-    if (pollTimer) clearInterval(pollTimer)
+    queuesRes.start()
+    const unbind = bindLive(queuesRes, isJobOrQueueEvent)
+    return () => {
+      unbind()
+      queuesRes.dispose()
+    }
   })
 </script>
 

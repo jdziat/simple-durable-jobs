@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
+  import FrozenNotice from './FrozenNotice.svelte'
 
   export interface Crumb {
     label: string
@@ -70,6 +71,7 @@
       <div class="actions">{@render actions()}</div>
     {/if}
   </div>
+  {#if level === 1}<FrozenNotice />{/if}
 </header>
 
 <style>

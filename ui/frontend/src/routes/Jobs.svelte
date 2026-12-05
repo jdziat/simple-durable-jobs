@@ -15,6 +15,10 @@
   import Select from '../lib/components/Select.svelte'
   import StatusBadge from '../lib/components/StatusBadge.svelte'
   import { toast } from '../lib/stores/toast.svelte'
+  import { createErrorNotifier } from '../lib/stores/errorNotifier'
+  import { createResetDebounce, createResource } from '../lib/stores/resource.svelte'
+  import { bindLive, liveFrozen, routePollMs } from '../lib/stores/liveEvents.svelte'
+  import { jobEventMatchesQueue } from '../lib/stores/liveConnection.svelte'
 
   let { navigate, initialStatus = '', initialQueue = '' }: { navigate: (path: string) => void; initialStatus?: string; initialQueue?: string } = $props()
 
@@ -71,11 +75,6 @@
     { key: 'actions', label: 'Actions' },
   ]
 
-  let jobs = $state<JobItem[]>([])
-  let loading = $state(true)
-  let latestLoadId = 0
-  let error = $state<string | null>(null)
-  let total = $state(0)
   let page = $state(1)
   let statusFilter = $state('')
   let queueFilter = $state('')
@@ -90,12 +89,56 @@
   // the dead-letter default and hide the most-recently-dead jobs. Switching the
   // status view resets this so each view starts at its own natural default.
   let userSorted = $state(false)
-  let filterTimer: ReturnType<typeof setTimeout> | null = null
   let transitionTimer: ReturnType<typeof setTimeout> | null = null
   let confirmState = $state<ConfirmState>(null)
   let overflowJobId = $state<string | null>(null)
   let transitionIds = $state<Set<string>>(new Set())
   let previousStatuses = new Map<string, string>()
+
+  type JobsPage = { jobs: JobItem[]; total: number }
+
+  // Filters, page and sort are read when the request is made. A filter change
+  // restarts the request (the in-flight answer is for the wrong question); the
+  // poll and live events refresh in place.
+  const jobsRes = createResource<JobsPage>({
+    fetcher: async (signal) => {
+      const response = await jobsClient.listJobs({
+        status: statusFilter,
+        queue: queueFilter,
+        tenant: tenantFilter,
+        type: typeFilter,
+        search: searchQuery,
+        page,
+        limit,
+        // Send sort_key only after an explicit header click; otherwise leave it
+        // empty so the server applies its per-view default sort.
+        sortKey: userSorted ? (SORT_KEY_MAP[sortKey] ?? '') : '',
+        sortDir,
+      }, { signal })
+      return {
+        jobs: response.jobs.map(j => ({
+          id: j.id,
+          type: j.type,
+          queue: j.queue,
+          status: j.status,
+          attempt: j.attempt,
+          maxRetries: j.maxRetries,
+          createdAt: toDate(j.createdAt),
+          startedAt: toDate(j.startedAt),
+          completedAt: toDate(j.completedAt),
+          deadLetteredAt: toDate(j.deadLetteredAt),
+          lastError: j.lastError || '',
+        })),
+        total: Number(response.total),
+      }
+    },
+    intervalMs: routePollMs,
+    frozen: liveFrozen,
+  })
+  let jobs = $derived(jobsRes.data?.jobs ?? [])
+  let total = $derived(jobsRes.data?.total ?? 0)
+  let loading = $derived(jobsRes.loading)
+  let error = $derived(jobsRes.error)
 
   // Jobs arrive already sorted by the server (full-dataset sort, not page-local).
   let sortedJobs = $derived(jobs)
@@ -184,13 +227,14 @@
     page = Math.max(1, Number(params.get('page') || 1) || 1)
   }
 
+  const applyFilters = createResetDebounce((resetPage) => {
+    if (resetPage) page = 1
+    syncHash()
+    void loadJobs()
+  }, 250)
+
   function scheduleApply(resetPage = true) {
-    if (filterTimer) clearTimeout(filterTimer)
-    filterTimer = setTimeout(() => {
-      if (resetPage) page = 1
-      syncHash()
-      loadJobs()
-    }, 250)
+    applyFilters.call(resetPage)
   }
 
   function removeFilter(key: string) {
@@ -213,9 +257,9 @@
     searchQuery = ''
     userSorted = false // reset to the per-view default sort
     page = 1
-    if (filterTimer) clearTimeout(filterTimer)
+    applyFilters.cancel()
     syncHash()
-    loadJobs()
+    void loadJobs()
   }
 
   function noteTransitions(nextJobs: JobItem[]) {
@@ -236,50 +280,19 @@
     }
   }
 
-  async function loadJobs() {
-    // A slow earlier response must not overwrite a later one (debounced filter
-    // edits and page changes overlap), so only the latest request may apply.
-    const requestId = ++latestLoadId
-    loading = true
-    error = null
-    try {
-      const response = await jobsClient.listJobs({
-        status: statusFilter,
-        queue: queueFilter,
-        tenant: tenantFilter,
-        type: typeFilter,
-        search: searchQuery,
-        page,
-        limit,
-        // Send sort_key only after an explicit header click; otherwise leave it
-        // empty so the server applies its per-view default sort.
-        sortKey: userSorted ? (SORT_KEY_MAP[sortKey] ?? '') : '',
-        sortDir,
-      })
-      const nextJobs = response.jobs.map(j => ({
-        id: j.id,
-        type: j.type,
-        queue: j.queue,
-        status: j.status,
-        attempt: j.attempt,
-        maxRetries: j.maxRetries,
-        createdAt: toDate(j.createdAt),
-        startedAt: toDate(j.startedAt),
-        completedAt: toDate(j.completedAt),
-        deadLetteredAt: toDate(j.deadLetteredAt),
-        lastError: j.lastError || '',
-      }))
-      if (requestId !== latestLoadId) return
-      noteTransitions(nextJobs)
-      jobs = nextJobs
-      total = Number(response.total)
-    } catch (e) {
-      if (requestId !== latestLoadId) return
-      error = e instanceof Error ? e.message : 'Failed to load jobs'
-      toast.push({ kind: 'err', msg: error })
-    } finally {
-      if (requestId === latestLoadId) loading = false
-    }
+
+  // Row-flash bookkeeping follows the data that actually landed, so a response
+  // the resource dropped as stale never flashes anything.
+  $effect(() => {
+    const data = jobsRes.data
+    if (data) noteTransitions(data.jobs)
+  })
+  // Toast once per new failure, not on every failed poll.
+  const notifyError = createErrorNotifier((msg) => toast.push({ kind: 'err', msg }))
+  $effect(() => notifyError(jobsRes.error))
+
+  function loadJobs() {
+    return jobsRes.refresh({ restart: true, foreground: true })
   }
 
   async function retryJob(id: string) {
@@ -377,13 +390,17 @@
 
   onMount(() => {
     seedFromHash()
-    loadJobs()
+    jobsRes.start()
+    // The predicate runs per event and reads the filter as it is NOW, not as it was at mount.
+    const unbind = bindLive(jobsRes, event => jobEventMatchesQueue(event, () => queueFilter))
 
     // Clear pending timers on unmount: a leaked debounce firing after route
     // change would syncHash() — a GLOBAL side effect that yanks the user back
     // to /jobs from wherever they navigated — and write torn-down $state.
     return () => {
-      if (filterTimer) clearTimeout(filterTimer)
+      unbind()
+      applyFilters.cancel()
+      jobsRes.dispose()
       if (transitionTimer) clearTimeout(transitionTimer)
     }
   })

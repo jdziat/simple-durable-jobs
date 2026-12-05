@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { jobsClient } from '../lib/client'
   import { deltaFlash } from '../lib/actions/deltaFlash'
   import PageHeader from '../lib/components/PageHeader.svelte'
@@ -13,6 +13,10 @@
   import RelativeTime from '../lib/components/RelativeTime.svelte'
   import StatusBadge from '../lib/components/StatusBadge.svelte'
   import { toast } from '../lib/stores/toast.svelte'
+  import { isNotFound } from '../lib/rpcErrors'
+  import { createErrorNotifier } from '../lib/stores/errorNotifier'
+  import { createResource, type Resource } from '../lib/stores/resource.svelte'
+  import { liveEvents, bindLive, liveFrozen } from '../lib/stores/liveEvents.svelte'
   import type { Job as ProtoJob, FanOut } from '../lib/gen/jobs/v1/jobs_pb'
 
   let { id, navigate }: { id: string; navigate: (path: string) => void } = $props()
@@ -54,20 +58,66 @@
     | { kind: 'requeue'; id: string }
     | null
 
-  let job = $state<JobDetail | null>(null)
-  let checkpoints = $state<CheckpointItem[]>([])
-  let loading = $state(true)
-  let error = $state<string | null>(null)
+  type WorkflowContext = { root: ProtoJob; fanOuts: FanOut[]; children: ProtoJob[] }
+  type JobData = { job: JobDetail | null; checkpoints: CheckpointItem[]; workflow: WorkflowContext | null }
+
+  // A running job's own state changes every few seconds; a settled one only
+  // changes when something acts on it, which the live stream (or the manual
+  // refresh after an action) covers, so it does not poll.
+  const jobRes: Resource<JobData> = createResource<JobData>({
+    fetcher: async (signal) => {
+      let response: Awaited<ReturnType<typeof jobsClient.getJob>>
+      try {
+        response = await jobsClient.getJob({ id }, { signal })
+      } catch (e) {
+        // A job that does not exist is a terminal answer, not a failure to retry forever.
+        if (isNotFound(e)) return { job: null, checkpoints: [], workflow: null }
+        throw e
+      }
+      if (!response.job) return { job: null, checkpoints: [], workflow: null }
+      const j = response.job
+      const detail: JobDetail = {
+        id: j.id,
+        type: j.type,
+        queue: j.queue,
+        tenant: j.tenant,
+        metadata: { ...j.metadata },
+        status: j.status,
+        priority: j.priority,
+        attempt: j.attempt,
+        maxRetries: j.maxRetries,
+        worker: j.worker,
+        args: formatJson(j.args),
+        lastError: j.lastError,
+        createdAt: toDate(j.createdAt),
+        startedAt: toDate(j.startedAt),
+        completedAt: toDate(j.completedAt),
+        deadLetteredAt: toDate(j.deadLetteredAt),
+        deadLetterReason: j.deadLetterReason,
+      }
+      const cps = response.checkpoints.map(cp => ({
+        id: cp.id,
+        callIndex: cp.callIndex,
+        callType: cp.callType,
+        result: formatJson(cp.result),
+        error: cp.error,
+        createdAt: toDate(cp.createdAt),
+      }))
+      return { job: detail, checkpoints: cps, workflow: await loadWorkflow(j, signal) }
+    },
+    intervalMs: (): number => (isRunning ? liveEvents.pollIntervalMs(3000) : 0),
+    frozen: liveFrozen,
+  })
+  let job = $derived(jobRes.data?.job ?? null)
+  let checkpoints = $derived(jobRes.data?.checkpoints ?? [])
+  let workflowRoot = $derived(jobRes.data?.workflow?.root ?? null)
+  let workflowFanOuts = $derived(jobRes.data?.workflow?.fanOuts ?? [])
+  let workflowChildren = $derived(jobRes.data?.workflow?.children ?? [])
+  let loading = $derived(jobRes.loading)
+  let error = $derived(jobRes.error ?? (jobRes.data && !jobRes.data.job ? 'Job not found' : null))
   let confirmState = $state<ConfirmState>(null)
   let expandedCheckpoints = $state<Set<string>>(new Set())
 
-  let workflowRoot = $state<ProtoJob | null>(null)
-  let workflowFanOuts = $state<FanOut[]>([])
-  let workflowChildren = $state<ProtoJob[]>([])
-
-  let mounted = false
-  let pollTimer: ReturnType<typeof setInterval> | null = null
-  let inFlight = false
 
   let displayStatus = $derived(job?.deadLetteredAt ? 'dead-lettered' : (job?.status ?? ''))
   let isRunning = $derived(job?.status === 'running' && !job.deadLetteredAt)
@@ -102,118 +152,30 @@
     expandedCheckpoints = next
   }
 
-  function stopPoll() {
-    if (pollTimer) clearInterval(pollTimer)
-    pollTimer = null
+  function clearExpanded() {
+    expandedCheckpoints = new Set([...expandedCheckpoints].filter(cpId => checkpoints.some(cp => cp.id === cpId)))
   }
 
-  function reconcilePoll() {
-    if (isRunning) {
-      if (!pollTimer) {
-        pollTimer = setInterval(() => {
-          loadJob({ silent: true })
-        }, 3000)
-      }
-    } else {
-      stopPoll()
-    }
-  }
-
-  function clearWorkflow() {
-    workflowRoot = null
-    workflowFanOuts = []
-    workflowChildren = []
-  }
-
-  async function loadWorkflow(jobData: { parentJobId?: string; rootJobId?: string; fanOutId?: string; id: string }) {
+  // Workflow context is optional for standalone jobs: any failure means "none".
+  async function loadWorkflow(j: { parentJobId?: string; rootJobId?: string; fanOutId?: string; id: string }, signal: AbortSignal): Promise<WorkflowContext | null> {
     try {
-      const rootId = jobData.rootJobId || jobData.id
-      const response = await jobsClient.getWorkflow({ jobId: rootId })
-      if (!mounted) return
-      const hasWorkflowContext = response.children.length > 0 || response.fanOuts.length > 0 || !!jobData.parentJobId || !!jobData.fanOutId
-      if (response.root && hasWorkflowContext) {
-        workflowRoot = response.root
-        workflowFanOuts = response.fanOuts
-        workflowChildren = response.children
-      } else {
-        clearWorkflow()
-      }
+      const response = await jobsClient.getWorkflow({ jobId: j.rootJobId || j.id }, { signal })
+      const hasWorkflowContext = response.children.length > 0 || response.fanOuts.length > 0 || !!j.parentJobId || !!j.fanOutId
+      return response.root && hasWorkflowContext ? { root: response.root, fanOuts: response.fanOuts, children: response.children } : null
     } catch {
-      // Workflow context is optional for standalone jobs.
-      if (mounted) clearWorkflow()
+      return null
     }
   }
 
-  async function loadJob({ silent = false }: { silent?: boolean } = {}) {
-    if (inFlight) return
-    inFlight = true
-    if (!silent) {
-      loading = true
-      error = null
-    }
-    try {
-      const response = await jobsClient.getJob({ id })
-      if (!mounted) return
-      if (!response.job) {
-        job = null
-        checkpoints = []
-        error = 'Job not found'
-        return
-      }
-
-      const j = response.job
-      job = {
-        id: j.id,
-        type: j.type,
-        queue: j.queue,
-        tenant: j.tenant,
-        metadata: { ...j.metadata },
-        status: j.status,
-        priority: j.priority,
-        attempt: j.attempt,
-        maxRetries: j.maxRetries,
-        worker: j.worker,
-        args: formatJson(j.args),
-        lastError: j.lastError,
-        createdAt: toDate(j.createdAt),
-        startedAt: toDate(j.startedAt),
-        completedAt: toDate(j.completedAt),
-        deadLetteredAt: toDate(j.deadLetteredAt),
-        deadLetterReason: j.deadLetterReason,
-      }
-      checkpoints = response.checkpoints.map(cp => ({
-        id: cp.id,
-        callIndex: cp.callIndex,
-        callType: cp.callType,
-        result: formatJson(cp.result),
-        error: cp.error,
-        createdAt: toDate(cp.createdAt),
-      }))
-      expandedCheckpoints = new Set([...expandedCheckpoints].filter(cpId => checkpoints.some(cp => cp.id === cpId)))
-      error = null
-      reconcilePoll()
-      loadWorkflow({
-        parentJobId: j.parentJobId ?? undefined,
-        rootJobId: j.rootJobId ?? undefined,
-        fanOutId: j.fanOutId ?? undefined,
-        id: j.id,
-      })
-    } catch (e) {
-      if (!mounted) return
-      error = e instanceof Error ? e.message : 'Failed to load job'
-      toast.push({ kind: 'err', msg: error })
-      stopPoll()
-    } finally {
-      if (mounted) loading = false
-      inFlight = false
-    }
+  function loadJob() {
+    return jobRes.refresh({ restart: true, foreground: true })
   }
 
   async function retryJob() {
     try {
       await jobsClient.retryJob({ id })
       toast.push({ kind: 'ok', msg: 'job queued for retry' })
-      loadJob()
+      void loadJob()
     } catch (e) {
       toast.push({ kind: 'err', msg: e instanceof Error ? e.message : 'Failed to retry job' })
     }
@@ -225,7 +187,7 @@
     try {
       await jobsClient.retryJob({ id })
       toast.push({ kind: 'ok', msg: 'job requeued' })
-      loadJob()
+      void loadJob()
     } catch (e) {
       toast.push({ kind: 'err', msg: e instanceof Error ? e.message : 'Failed to requeue job' })
     }
@@ -235,7 +197,7 @@
     try {
       await jobsClient.pauseJob({ id })
       toast.push({ kind: 'ok', msg: 'job paused' })
-      loadJob()
+      void loadJob()
     } catch (e) {
       toast.push({ kind: 'err', msg: e instanceof Error ? e.message : 'Failed to pause job' })
     }
@@ -245,7 +207,7 @@
     try {
       await jobsClient.resumeJob({ id })
       toast.push({ kind: 'ok', msg: 'job resumed' })
-      loadJob()
+      void loadJob()
     } catch (e) {
       toast.push({ kind: 'err', msg: e instanceof Error ? e.message : 'Failed to resume job' })
     }
@@ -258,7 +220,7 @@
     try {
       await jobsClient.cancelJob({ id: jobId })
       toast.push({ kind: 'ok', msg: 'job cancellation requested' })
-      loadJob()
+      void loadJob()
     } catch (e) {
       toast.push({ kind: 'err', msg: e instanceof Error ? e.message : 'Failed to cancel job' })
     }
@@ -300,13 +262,21 @@
     else setDocumentTitle(jobTitle(id))
   })
 
-  onMount(() => {
-    mounted = true
-    loadJob()
+  // Toast once per new failure, not on every failed poll.
+  const notifyError = createErrorNotifier((msg) => toast.push({ kind: 'err', msg }))
+  $effect(() => notifyError(jobRes.error))
+  $effect(() => {
+    void checkpoints
+    untrack(clearExpanded)
+  })
 
+  onMount(() => {
+    jobRes.start()
+    // This page cares about its own job; any other job's events are noise.
+    const unbind = bindLive(jobRes, event => event.jobId === id)
     return () => {
-      mounted = false
-      stopPoll()
+      unbind()
+      jobRes.dispose()
     }
   })
 </script>

@@ -395,7 +395,7 @@ The UI exposes a Connect-RPC service (`jobs.v1.JobsService`) with 19 methods. Th
 | `ListScheduledJobs` | Unary            | Returns all registered scheduled jobs with their schedule expressions and target queues. Requires `WithQueue`. |
 | `GetWorkflow`       | Unary            | Returns one fan-out/fan-in workflow tree, rooted at the job's top-most ancestor. |
 | `ListWorkflows`     | Unary            | Paginated listing of workflow root jobs. Requires `UIStorage`.       |
-| `WatchEvents`       | Server streaming | Streams real-time job events. Supports filtering by queue names. Maximum 50 concurrent streams; additional connections receive a `ResourceExhausted` error. |
+| `WatchEvents`       | Server streaming | Streams real-time job events. Supports filtering by queue names. Maximum 50 concurrent streams; additional connections receive a `ResourceExhausted` error. The stream also carries `type="heartbeat"` frames (one on open, then every 10s); clients should treat them as liveness only and ignore them as events. |
 
 ## Advanced Topics
 
