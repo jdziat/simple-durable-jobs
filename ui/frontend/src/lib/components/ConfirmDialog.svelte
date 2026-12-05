@@ -18,6 +18,8 @@
     busy = false,
     disabled = false,
     hideConfirm = false,
+    tone = 'danger',
+    scope,
     children,
   }: {
     title: string
@@ -33,6 +35,10 @@
     disabled?: boolean
     /** Nothing to confirm (e.g. nothing to delete): no typed field and no red button, only Cancel. */
     hideConfirm?: boolean
+    /** 'neutral' for an act that destroys nothing (a requeue): the normal primary button and no red box. */
+    tone?: 'danger' | 'neutral'
+    /** One neutral line saying what the act touches, when there is no red blast-radius box. */
+    scope?: string
     /** Scope and options for this action, between the explanation and the typed word. */
     children?: Snippet
   } = $props()
@@ -93,6 +99,10 @@
 
   onMount(() => {
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    // Focus is inside the dialog from the first moment, so Escape and Tab work at once; the field or
+    // first button takes it a tick later. (Until then focus would still be on the button that opened
+    // the dialog, outside it, and Escape would go nowhere.)
+    dialog?.focus()
     setTimeout(() => (confirmWord ? input?.focus() : focusables()[0]?.focus()), 0)
   })
 
@@ -106,6 +116,9 @@
     <h2 id="confirm-title">{title}</h2>
     <p>{body}</p>
     {@render children?.()}
+    {#if scope}
+      <p class="scope">{scope}</p>
+    {/if}
     {#if blastRadius}
       <div class="blast-radius">{blastRadius}</div>
     {/if}
@@ -119,8 +132,8 @@
       <Button variant="ghost" disabled={busy} onclick={cancel}>Cancel</Button>
       {#if !hideConfirm}
         <Button
-          variant="destructive"
-          class={armed && !disabled ? 'confirm-go solid' : 'confirm-go'}
+          variant={tone === 'neutral' ? 'primary' : 'destructive'}
+          class={armed && !disabled && tone === 'danger' ? 'confirm-go solid' : 'confirm-go'}
           loading={busy}
           disabled={!armed || disabled}
           onclick={confirm}
@@ -165,6 +178,13 @@
   p,
   label span {
     color: var(--fg-secondary);
+  }
+
+  .scope {
+    color: var(--fg-primary);
+    font-family: var(--font-mono);
+    font-size: var(--fs-label);
+    overflow-wrap: anywhere;
   }
 
   .blast-radius {

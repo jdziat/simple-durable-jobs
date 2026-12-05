@@ -1,52 +1,68 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { jobsClient } from '../lib/client'
   import { toast } from '../lib/stores/toast.svelte'
   import Button from '../lib/components/Button.svelte'
+  import ConfirmDialog from '../lib/components/ConfirmDialog.svelte'
+  import CopyButton from '../lib/components/CopyButton.svelte'
+  import PageState from '../lib/components/PageState.svelte'
   import PageHeader from '../lib/components/PageHeader.svelte'
   import StatusBadge from '../lib/components/StatusBadge.svelte'
+  import { failureLine, friendlyError, stripCode, WORKFLOW } from '../lib/loadError'
   import { formatTitle, notFoundTitle, setDocumentTitle, shortId } from '../lib/pageTitle'
-  import { isNotFound } from '../lib/rpcErrors'
+  import { isMissing } from '../lib/rpcErrors'
   import { createResource, type Resource } from '../lib/stores/resource.svelte'
   import { bindLive, isJobEvent, liveFrozen, routePollMs } from '../lib/stores/liveEvents.svelte'
   import WaterfallChart from '../components/WaterfallChart.svelte'
+  import WorkflowFailures from './workflow/WorkflowFailures.svelte'
+  import { jobHref, workflowHref } from './job/jobModel'
+  import { deleteCopy, workflowCrumbs, workflowPollMs } from './workflow/workflowModel'
   import type { Job, FanOut } from '../lib/gen/jobs/v1/jobs_pb'
 
   let { id, navigate }: { id: string; navigate: (path: string) => void } = $props()
 
+  // App keys this route on the id, so a new workflow is a new instance: the id is read once, on purpose.
+  const routeId = () => untrack(() => id)
+
   // root is null when the workflow does not exist: a terminal answer, so the page
   // stops polling instead of retrying (and re-reporting) a failure forever.
-  type WorkflowData = { root: Job | null; fanOuts: FanOut[]; children: Job[] }
+  type WorkflowData = { root: Job | null; fanOuts: FanOut[]; children: Job[]; truncated: boolean }
 
   const workflowRes: Resource<WorkflowData> = createResource<WorkflowData>({
     fetcher: async (signal) => {
       try {
-        const response = await jobsClient.getWorkflow({ jobId: id }, { signal })
-        return { root: response.root ?? null, fanOuts: response.fanOuts, children: response.children }
+        const response = await jobsClient.getWorkflow({ jobId: routeId() }, { signal })
+        return { root: response.root ?? null, fanOuts: response.fanOuts, children: response.children, truncated: response.truncated }
       } catch (e) {
-        if (isNotFound(e)) return { root: null, fanOuts: [], children: [] }
+        if (isMissing(e)) return { root: null, fanOuts: [], children: [], truncated: false }
         throw e
       }
     },
-    intervalMs: (): number => (workflowRes.data && !workflowRes.data.root ? 0 : routePollMs()),
+    intervalMs: (): number =>
+      workflowPollMs({ hasData: !!workflowRes.data, notFound: !!workflowRes.data && !workflowRes.data.root, error: workflowRes.error }, routePollMs()),
     frozen: liveFrozen,
   })
   let root = $derived(workflowRes.data?.root ?? null)
   let fanOuts = $derived(workflowRes.data?.fanOuts ?? [])
   let children = $derived(workflowRes.data?.children ?? [])
-  let loading = $derived(workflowRes.loading)
-  let error = $derived(workflowRes.error ?? (workflowRes.data && !workflowRes.data.root ? 'Workflow not found' : null))
+  let truncated = $derived(workflowRes.data?.truncated ?? false)
+  let notFound = $derived(!!workflowRes.data && !workflowRes.data.root)
+  let failure = $derived(workflowRes.error && !workflowRes.data ? { line: failureLine(workflowRes.error, WORKFLOW), detail: friendlyError(workflowRes.error, WORKFLOW).detail } : null)
   let confirming = $state(false)
   let deleting = $state(false)
+  let failedOnly = $state(false)
+  let chartEl = $state<HTMLElement | null>(null)
+  let jump = $state<{ id: string; n: number } | null>(null)
 
-  function handleJobClick(jobId: string) {
-    navigate(`#/jobs/${jobId}`)
-  }
+  let crumbs = $derived(workflowCrumbs(id, root?.id ?? null))
+  let del = $derived(deleteCopy([...(root ? [root] : []), ...children], truncated))
+  // The route id can be a child: GetWorkflow walks up to the true root, and says so here.
+  let viaChild = $derived(!!root && root.id !== id)
 
   async function deleteWorkflow() {
     // Delete the resolved true root (GetWorkflow walked up to it), not the route
     // id — deleting a mid-tree node would strand the real root + its fan-out
-    // accounting. The button only renders inside {#if root}, so root is set.
+    // accounting. The dialog only opens inside {#if root}, so root is set.
     const rootId = root?.id ?? id
     deleting = true
     try {
@@ -54,15 +70,22 @@
       toast.push({ kind: 'ok', msg: 'workflow deleted' })
       navigate('#/workflows')
     } catch (e) {
-      toast.push({ kind: 'err', msg: e instanceof Error ? e.message : 'Failed to delete workflow' })
+      toast.push({ kind: 'err', msg: `Couldn't delete workflow${e instanceof Error && stripCode(e.message) ? `: ${stripCode(e.message)}` : ''}` })
       deleting = false
       confirming = false
     }
   }
 
+  // A failed-job link jumps to its row in the timeline: the timeline is the one place failures are filtered.
+  function jumpToRow(jobId: string) {
+    jump = { id: jobId, n: (jump?.n ?? 0) + 1 }
+    chartEl?.scrollIntoView({ block: 'start' })
+  }
+
   $effect(() => {
     if (root) setDocumentTitle(formatTitle(`Workflow ${shortId(id)}`, root.type, root.status))
-    else if (error) setDocumentTitle(notFoundTitle())
+    else if (notFound) setDocumentTitle(notFoundTitle())
+    else if (failure) setDocumentTitle(formatTitle('Workflow unavailable'))
     else setDocumentTitle(formatTitle(`Workflow ${shortId(id)}`))
   })
 
@@ -78,33 +101,64 @@
 
 <div class="workflow-detail">
   <PageHeader
-    title={root ? root.type : error ? 'Workflow unavailable' : `Workflow ${shortId(id)}`}
-    breadcrumbs={[{ label: 'Workflows', href: '#/workflows' }, { label: shortId(id), mono: true }]}
+    title={root ? root.type : notFound ? 'Workflow not found' : failure ? "Couldn't load this workflow" : `Workflow ${shortId(id)}`}
+    breadcrumbs={crumbs}
+    frozenScope="This workflow"
   >
     {#snippet after()}
       {#if root}<StatusBadge status={root.status} size="md" />{/if}
     {/snippet}
+    {#snippet meta()}
+      {#if root}
+        <div class="root-line">
+          <span class="root-id">{root.id}</span>
+          <CopyButton text={root.id} label="Copy root job id" touch />
+        </div>
+        {#if viaChild}
+          <p class="via">Opened from {shortId(id)}, a job inside this workflow.
+            <a href={jobHref(id)}>Open that job</a></p>
+        {/if}
+      {/if}
+    {/snippet}
     {#snippet actions()}
       {#if root}
-        {#if confirming}
-          <span class="confirm-prompt">Delete this workflow and its {children.length} child job{children.length === 1 ? '' : 's'}?</span>
-          <Button variant="destructive" size="sm" disabled={deleting} onclick={deleteWorkflow}>
-            {deleting ? 'Deleting…' : 'Delete'}
-          </Button>
-          <Button variant="ghost" size="sm" disabled={deleting} onclick={() => (confirming = false)}>Cancel</Button>
-        {:else}
-          <Button variant="destructive" size="sm" onclick={() => (confirming = true)}>Delete workflow</Button>
-        {/if}
+        <a class="root-link" href={jobHref(root.id)}>Open root job</a>
+        <Button variant="destructive" size="sm" touch onclick={() => (confirming = true)}>Delete workflow</Button>
       {/if}
     {/snippet}
   </PageHeader>
 
-  {#if loading}
-    <div class="loading">Loading...</div>
-  {:else if error}
-    <div class="error" role="alert">{error}</div>
+  {#if workflowRes.loading}
+    <div class="skeleton chart-skeleton" role="status" aria-label="Loading workflow"></div>
+  {:else if notFound}
+    <PageState icon="search" kind="missing" line="No workflow has this id. It may have been deleted, or the link is wrong.">
+      <a class="btn-link" href="#/workflows">Back to workflows</a>
+    </PageState>
+  {:else if failure}
+    <PageState icon="alert" kind="failed" line={failure.line}>
+      <Button variant="primary" size="sm" touch onclick={() => void workflowRes.refresh({ restart: true, foreground: true })}>Reload</Button>
+      {#if failure.detail}
+        <details class="error-details"><summary>Details</summary><pre>{failure.detail}</pre></details>
+      {/if}
+    </PageState>
   {:else if root}
-    <WaterfallChart {root} {fanOuts} {children} onJobClick={handleJobClick} />
+    <WorkflowFailures jobs={[root, ...children]} onJump={jumpToRow} />
+    <div bind:this={chartEl}>
+      <WaterfallChart {root} {fanOuts} {children} {truncated} focusId={viaChild ? id : ''} jumpTo={jump} bind:failedOnly onJobClick={(jobId) => navigate(jobHref(jobId))} />
+    </div>
+  {/if}
+
+  {#if confirming && root}
+    <ConfirmDialog
+      title={del.title}
+      body={del.body}
+      blastRadius={del.blastRadius}
+      confirmWord="DELETE"
+      confirmLabel="Delete"
+      busy={deleting}
+      onConfirm={() => void deleteWorkflow()}
+      onCancel={() => { if (!deleting) confirming = false }}
+    />
   {/if}
 </div>
 
@@ -113,28 +167,143 @@
     display: grid;
     gap: var(--sp-4);
     max-width: none;
+    min-width: 0;
   }
 
-  .confirm-prompt {
+  .root-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2) var(--sp-3);
+    min-width: 0;
+  }
+
+  .root-id {
     color: var(--fg-secondary);
-    font-size: var(--fs-small);
+    font-family: var(--font-mono);
+    font-feature-settings: var(--num);
+    font-size: var(--fs-label);
+    overflow-wrap: anywhere;
   }
 
-  .loading {
-    color: var(--fg-secondary);
+  .root-link,
+  .via a {
+    color: var(--accent-text);
+    text-decoration: none;
   }
 
-  .error {
-    padding: var(--sp-3);
-    border: 1px solid var(--sig-danger);
+  .root-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ctl-sm);
+    padding: 0 var(--sp-3);
+    border: 1px solid var(--input-border);
     border-radius: var(--radius-input);
-    background: var(--sig-danger-bg);
-    color: var(--sig-danger);
+    font-family: var(--font-mono);
+    font-size: var(--fs-label);
   }
 
-  @media (max-width: 720px) {
+  .root-link:hover,
+  .via a:hover {
+    text-decoration: underline;
+  }
+
+  .via {
+    color: var(--fg-secondary);
+    font-size: var(--fs-label);
+  }
+
+  .error-details pre {
+    margin-top: var(--sp-2);
+    padding: var(--sp-3);
+    border: var(--border);
+    border-radius: var(--radius-input);
+    background: var(--bg-sunken);
+    color: var(--fg-secondary);
+    font-family: var(--font-mono);
+    font-size: var(--fs-label);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .error-details summary {
+    min-height: var(--ctl-sm);
+    color: var(--fg-secondary);
+    cursor: pointer;
+  }
+
+  .btn-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ctl-md);
+    padding: 0 var(--sp-3);
+    border: 1px solid var(--input-border);
+    border-radius: var(--radius-input);
+    color: var(--accent-text);
+    text-decoration: none;
+  }
+
+  .btn-link:focus-visible,
+  .root-link:focus-visible,
+  .via a:focus-visible,
+  .error-details summary:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .skeleton {
+    border: var(--border);
+    border-radius: var(--radius-panel);
+    background:
+      linear-gradient(90deg, transparent, color-mix(in srgb, var(--fg-secondary) 12%, transparent), transparent),
+      var(--bg-raised);
+    background-size: 220px 100%, 100% 100%;
+    animation: skeletonSweep 1200ms linear infinite;
+    box-shadow: inset 0 1px 0 var(--inset-sheen);
+  }
+
+  .chart-skeleton {
+    height: 22.5rem;
+  }
+
+  @keyframes skeletonSweep {
+    from { background-position: -220px 0, 0 0; }
+    to { background-position: calc(100% + 220px) 0, 0 0; }
+  }
+
+  @media (max-width: 767px) {
     .workflow-detail {
       gap: var(--sp-3);
+    }
+
+      .root-line {
+      gap: var(--sp-1) var(--sp-3);
+    }
+
+    .root-link,
+    .via a,
+    .btn-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--ctl-touch);
+    }
+
+    /* One id line: it truncates rather than wrapping under the controls. */
+    .root-id {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .root-line {
+      flex-wrap: nowrap;
+    }
+
+    .error-details summary {
+      display: flex;
+      align-items: center;
+      min-height: var(--ctl-touch);
     }
   }
 </style>

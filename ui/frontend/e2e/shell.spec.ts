@@ -77,7 +77,8 @@ test.describe('Shell', () => {
 
   test('missing job is titled Not found', async ({ page }) => {
     await page.goto('/#/jobs/00000000-0000-0000-0000-000000000000')
-    await expect(page.locator('.error-banner')).toBeVisible()
+    // A missing id is a quiet page-state (not a red alarm banner): see I4 ledger D6.
+    await expect(page.locator('.page-state[data-kind="missing"]')).toBeVisible()
     await expect(page).toHaveTitle('Not found · Durable Jobs')
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
   })

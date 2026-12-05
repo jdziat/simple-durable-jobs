@@ -8,6 +8,7 @@
     icon,
     loading = false,
     disabled = false,
+    touch = false,
     class: className = '',
     onclick,
     describedby,
@@ -19,6 +20,8 @@
     icon?: IconName
     loading?: boolean
     disabled?: boolean
+    /** 44px tall on phones (a pointer target), whatever the size. */
+    touch?: boolean
     class?: string
     onclick?: (event: MouseEvent) => void
     /** id of the element that explains this button (e.g. why it is disabled). */
@@ -30,6 +33,7 @@
 
 <button
   class={`btn ${variant} ${size} ${className}`}
+  class:touch
   type="button"
   disabled={disabled || loading}
   aria-busy={loading}
@@ -72,6 +76,12 @@
   .sm {
     min-height: var(--ctl-sm);
     padding: 0 var(--sp-2);
+  }
+
+  @media (max-width: 767px) {
+    .touch {
+      min-height: var(--ctl-touch);
+    }
   }
 
   .primary {

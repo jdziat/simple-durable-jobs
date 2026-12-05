@@ -7,6 +7,8 @@
     /** Omit on the current page. The last crumb always carries aria-current. */
     href?: string
     mono?: boolean
+    /** Runs on a click; call preventDefault to take over from the link (e.g. go back through history). */
+    onclick?: (event: MouseEvent) => void
   }
 
   let {
@@ -17,6 +19,8 @@
     meta,
     actions,
     level = 1,
+    frozenScope = 'Lists',
+    status,
   }: {
     title: string
     breadcrumbs?: Crumb[]
@@ -28,6 +32,10 @@
     actions?: Snippet
     /** Always 1 in the app. The component gallery renders sample headers as h3 so the page keeps a single h1. */
     level?: 1 | 3
+    /** What stops refreshing while live updates are frozen ("This job" on a detail page). */
+    frozenScope?: string
+    /** A state of the page (stale data) shown in the header's reserved slot, beside the frozen notice. */
+    status?: Snippet
   } = $props()
 </script>
 
@@ -36,22 +44,29 @@
   <!-- Fixed-height slot, present on every route, so the h1 sits at the same y
        whether or not there is a trail. -->
   <div class="crumb-slot">
-  {#if breadcrumbs.length > 0}
-    <nav class="crumbs" aria-label="Breadcrumb">
-      <ol>
-        {#each breadcrumbs as crumb, i (i)}
-          {@const last = i === breadcrumbs.length - 1}
-          <li>
-            {#if crumb.href && !last}
-              <a href={crumb.href} class:mono={crumb.mono}>{crumb.label}</a>
-            {:else}
-              <span class:mono={crumb.mono} aria-current={last ? 'page' : undefined}>{crumb.label}</span>
-            {/if}
-          </li>
-        {/each}
-      </ol>
-    </nav>
-  {/if}
+    {#if breadcrumbs.length > 0}
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol>
+          {#each breadcrumbs as crumb, i (i)}
+            {@const last = i === breadcrumbs.length - 1}
+            <li>
+              {#if crumb.href && !last}
+                <a href={crumb.href} class:mono={crumb.mono} onclick={crumb.onclick}>{crumb.label}</a>
+              {:else}
+                <span class:mono={crumb.mono} aria-current={last ? 'page' : undefined}>{crumb.label}</span>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      </nav>
+    {/if}
+    <!-- The frozen notice lives in this slot, which is always as tall as it: freezing moves nothing. -->
+    {#if level === 1}
+      <div class="slot-status">
+        {#if status}{@render status()}{/if}
+        <FrozenNotice scope={frozenScope} />
+      </div>
+    {/if}
   </div>
   <div class="title-row">
     <div class="title-block">
@@ -65,13 +80,12 @@
         {#if after}{@render after()}{/if}
       </div>
       {#if subtitle}<p class="subtitle">{subtitle}</p>{/if}
-      {#if meta}{@render meta()}{/if}
+      {#if meta}<div class="meta-slot">{@render meta()}</div>{/if}
     </div>
     {#if actions}
       <div class="actions">{@render actions()}</div>
     {/if}
   </div>
-  {#if level === 1}<FrozenNotice />{/if}
 </header>
 
 <style>
@@ -85,7 +99,27 @@
   }
 
   .crumb-slot {
-    height: var(--icon-sm);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    /* Tall enough for a 44px notice with room around it: the slot is always this high, so a
+       frozen or stale notice moves nothing. */
+    height: var(--sp-12);
+    min-width: 0;
+  }
+
+  .slot-status {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--sp-2);
+    min-width: 0;
+  }
+
+  .crumbs {
+    flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
   }
@@ -189,12 +223,42 @@
   }
 
   @media (max-width: 767px) {
+    .crumbs li,
+    .crumbs a {
+      min-height: var(--ctl-touch);
+    }
+
+    .crumbs a {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    /* Title, then its actions, then the facts under it: the controls are not pushed down the screen by an id line. */
     .title-row {
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--sp-2);
+    }
+
+    .title-block {
+      display: contents;
+    }
+
+    .title-line {
+      order: 1;
+    }
+
+    .subtitle {
+      order: 2;
     }
 
     .actions {
+      order: 3;
       justify-content: flex-start;
+    }
+
+    .meta-slot {
+      order: 4;
     }
   }
 </style>

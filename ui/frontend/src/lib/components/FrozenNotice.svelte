@@ -1,6 +1,9 @@
 <script lang="ts">
   import { absolute } from '../time'
   import { liveEvents } from '../stores/liveEvents.svelte'
+
+  /** What stops refreshing: "Lists" on a list page, "This job" on a detail page. */
+  let { scope = 'Lists' }: { scope?: string } = $props()
 </script>
 
 <!-- Shown on every route while the reader has frozen live updates, so a list that
@@ -9,21 +12,22 @@
   <div class="frozen-notice" role="status" data-testid="frozen-notice">
     <span class="frozen-text">
       <strong>Frozen at {absolute(liveEvents.pausedAt)}</strong>
-      <span class="frozen-detail">Lists are not refreshing; the status bar still is.</span>
+      <span class="frozen-detail">{scope} {scope === 'Lists' ? 'are' : 'is'} not refreshing; the status bar still is.</span>
     </span>
     <button class="frozen-resume" type="button" onclick={() => liveEvents.setPaused(false)}>Resume</button>
   </div>
 {/if}
 
 <style>
+  /* Sits in the header's reserved slot (PageHeader), so showing it moves nothing. */
   .frozen-notice {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: var(--sp-2) var(--sp-3);
+    gap: var(--sp-3);
     min-width: 0;
-    margin-top: var(--sp-2);
-    padding: var(--sp-1) var(--sp-3);
+    height: var(--sp-12);
+    padding: 0 0 0 var(--sp-4);
     border: 2px dashed var(--sig-warn);
     border-radius: var(--radius-input);
     background: color-mix(in srgb, var(--sig-warn) 12%, var(--bg-base));
@@ -33,10 +37,16 @@
 
   .frozen-text {
     display: inline-flex;
-    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--sp-1) var(--sp-3);
+    gap: var(--sp-3);
     min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .frozen-detail {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .frozen-detail {
@@ -44,8 +54,15 @@
   }
 
   .frozen-resume {
-    min-height: var(--ctl-sm);
-    padding: 0 var(--sp-3);
+    flex: 0 0 auto;
+    align-self: stretch;
+    min-height: var(--ctl-touch);
+    margin: 0;
+    padding: 0 var(--sp-4);
+    border-top: 0;
+    border-bottom: 0;
+    border-right: 0;
+    border-radius: 0;
     border: var(--border-strong);
     border-radius: var(--radius-input);
     background: var(--bg-raised);
@@ -68,7 +85,6 @@
      dropped (the ticker and the toggle already say what is frozen). */
   @media (max-width: 767px) {
     .frozen-notice {
-      flex-wrap: nowrap;
       justify-content: space-between;
       gap: var(--sp-2);
     }
@@ -77,9 +93,5 @@
       display: none;
     }
 
-    .frozen-resume {
-      flex: 0 0 auto;
-      min-height: var(--ctl-touch);
-    }
   }
 </style>

@@ -11,6 +11,7 @@
   import Ticker from './lib/components/Ticker.svelte'
   import NavRail from './lib/components/NavRail.svelte'
   import Toast from './lib/components/Toast.svelte'
+  import { backNav } from './lib/backNav'
   import { safeDecode, setDocumentTitle, titleForPath } from './lib/pageTitle'
   import { liveEvents } from './lib/stores/liveEvents.svelte'
   import { toast } from './lib/stores/toast.svelte'
@@ -53,7 +54,9 @@
     ;(heading ?? document.getElementById('content'))?.focus({ preventScroll: true })
   }
 
-  function handleHashChange() {
+  function handleHashChange(event?: HashChangeEvent) {
+    // Remember the Jobs list the reader just left, so a detail page can return to it with its filters.
+    backNav.note(event?.oldURL)
     const raw = window.location.hash.slice(1) || '/'
     const { path, params } = parseHash(raw)
     const routeChanged = path !== currentPath
@@ -168,7 +171,10 @@
     {:else if currentPath === '/workflows'}
       <Workflows />
     {:else if workflowId}
-      <WorkflowDetail id={workflowId} {navigate} />
+      <!-- key: a different workflow id is a different page, so its data, poll and dialogs start fresh. -->
+      {#key workflowId}
+        <WorkflowDetail id={workflowId} {navigate} />
+      {/key}
     {:else if currentPath === '/components'}
       {#if ComponentsDev}
         <ComponentsDev />

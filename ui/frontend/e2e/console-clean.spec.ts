@@ -20,6 +20,10 @@ const ROUTES: [string, string][] = [
   ['scheduled', '/#/scheduled'],
   ['workflows', '/#/workflows'],
   ['workflow detail', `/#/workflows/${JOBS.WORKFLOW_ROOT}`],
+  ['job detail of a workflow root (timeline)', `/#/jobs/${JOBS.WORKFLOW_ROOT}`],
+  ['job detail of a workflow child (timeline)', `/#/jobs/${JOBS.WORKFLOW_CHILD_1}`],
+  ['dead-lettered job detail', `/#/jobs/${JOBS.DEADLETTERED_1}`],
+  ['workflow opened from a child id', `/#/workflows/${JOBS.WORKFLOW_CHILD_2}`],
 ]
 
 function watch(page: Page) {

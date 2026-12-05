@@ -10,9 +10,9 @@ test.describe('Job Detail', () => {
     await expect(page.locator('.header').getByRole('heading', { level: 1 })).toHaveText('GenerateReport')
     await expect(page.locator('.header .status')).toHaveText('completed')
 
-    // Meta section shows ID, Queue, Priority, Attempts
-    const meta = page.locator('.meta')
-    await expect(meta).toContainText(JOBS.COMPLETED_1)
+    // The id is shown once, in the header (it is no longer repeated in Metadata); Metadata keeps Queue, Priority, Attempts.
+    await expect(page.locator('.header-id')).toContainText(JOBS.COMPLETED_1)
+    await expect(page.locator('.meta')).toContainText('emails')
   })
 
   test('shows timestamps', async ({ page }) => {
@@ -182,7 +182,10 @@ test.describe('Job Detail', () => {
   test('metadata has copy button for job id', async ({ page }) => {
     await page.goto(`/#/jobs/${JOBS.COMPLETED_1}`)
     await page.waitForSelector('.meta', { timeout: 10000 })
-    await expect(page.locator('.meta-item', { hasText: 'ID' }).getByRole('button', { name: 'Copy' })).toBeVisible()
+    // The id and its Copy live in the header only (see the Metadata card: no ID row).
+    await expect(page.locator('.meta .meta-item').filter({ has: page.getByText('ID', { exact: true }) })).toHaveCount(0)
+    await expect(page.locator('.meta .meta-item')).not.toHaveCount(0)
+    await expect(page.locator('.header-id').getByRole('button', { name: 'Copy job id' })).toBeVisible()
   })
 
   test('running job shows running completion indicator', async ({ page }) => {
@@ -254,7 +257,7 @@ test.describe('Job Detail', () => {
 
   test('not found job shows empty state', async ({ page }) => {
     await page.goto('/#/jobs/not-found')
-    await expect(page.locator('.empty')).toContainText('Job unavailable')
+    await expect(page.locator('.empty')).toContainText('No job has this id')
   })
 
   test('workflow completed child shows workflow section', async ({ page }) => {

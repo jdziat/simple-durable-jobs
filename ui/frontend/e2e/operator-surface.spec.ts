@@ -36,7 +36,10 @@ test.describe('Operator Surface', () => {
     await page.waitForSelector('.job-detail .header', { timeout: 10000 })
 
     await expect(page.locator('.header .status')).toHaveText('Dead-lettered')
-    await page.locator('.dead-letter-box .btn-requeue').click()
+    // One Requeue, in the page's action bar (the dead-letter box no longer carries a second one).
+    await expect(page.locator('.actions .btn-requeue')).toHaveCount(1)
+    await expect(page.locator('.dead-letter-box .btn-requeue')).toHaveCount(0)
+    await page.locator('.actions .btn-requeue').click()
 
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()

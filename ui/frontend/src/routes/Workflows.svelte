@@ -10,6 +10,8 @@
   import StatusBadge from '../lib/components/StatusBadge.svelte'
   import { createResetDebounce, createResource } from '../lib/stores/resource.svelte'
   import { bindLive, isJobEvent, liveFrozen, routePollMs } from '../lib/stores/liveEvents.svelte'
+  import { workflowHref } from './job/jobModel'
+  import { progressPct, progressWords, segmentPct, segmentsOf, type Segments } from '../lib/workflowProgress'
 
   type WorkflowItem = {
     rootJobId: string
@@ -21,6 +23,7 @@
     runningJobs: number
     segmentRunningJobs: number
     pendingJobs: number
+    seg: Segments
     strategy: string
     createdAt: Date | null
   }
@@ -59,28 +62,19 @@
     fetcher: async (signal) => {
       const response = await jobsClient.listWorkflows({ page, limit, status: statusFilter }, { signal })
       const items = response.workflows.map(wf => {
-        const totalJobs = Math.max(0, wf.totalJobs)
-        // Clamp every segment against a remaining-track budget so the four
-        // widths can never sum past 100%, even if a buggy/racing backend
-        // rollup reports completed+failed > total (invariant violation).
-        let budget = totalJobs
-        const completedJobs = Math.min(Math.max(0, wf.completedJobs), budget)
-        budget -= completedJobs
-        const failedJobs = Math.min(Math.max(0, wf.failedJobs), budget)
-        budget -= failedJobs
-        const segmentRunningJobs = Math.min(Math.max(0, wf.runningJobs), budget)
-        const runningJobs = Math.max(0, wf.runningJobs)
-        const pendingJobs = Math.max(0, totalJobs - completedJobs - failedJobs - segmentRunningJobs)
+        // Clamped in one place (workflowProgress.ts) so the segments can never overflow the track.
+        const seg = segmentsOf({ total: wf.totalJobs, completed: wf.completedJobs, failed: wf.failedJobs, running: wf.runningJobs })
         return {
           rootJobId: wf.rootJob?.id ?? '',
           rootJobType: wf.rootJob?.type ?? '',
           rootJobStatus: wf.rootJob?.status ?? '',
-          totalJobs,
-          completedJobs,
-          failedJobs,
-          runningJobs,
-          segmentRunningJobs,
-          pendingJobs,
+          totalJobs: seg.total,
+          completedJobs: seg.completed,
+          failedJobs: seg.failed,
+          runningJobs: seg.running,
+          segmentRunningJobs: seg.runningBar,
+          pendingJobs: seg.other,
+          seg,
           strategy: wf.strategy,
           createdAt: toDate(wf.rootJob?.createdAt),
         }
@@ -110,7 +104,7 @@
 
     return rows.slice().sort((a, b) => {
       if (sortKey === 'failures') return b.failedJobs - a.failedJobs || compareAge(a, b)
-      if (sortKey === 'progress') return progressPct(b) - progressPct(a) || compareAge(a, b)
+      if (sortKey === 'progress') return progressPct(b.seg) - progressPct(a.seg) || compareAge(a, b)
       return compareAge(a, b)
     })
   })
@@ -169,17 +163,6 @@
   // the background poll and live events refresh in place.
   function loadWorkflows() {
     return workflowsRes.refresh({ restart: true, foreground: true })
-  }
-
-  function progressPct(wf: WorkflowItem): number {
-    if (wf.totalJobs === 0) return 0
-    // Clamp: aria-valuenow must never exceed aria-valuemax (100).
-    return Math.min(100, Math.round((wf.completedJobs / wf.totalJobs) * 100))
-  }
-
-  function segmentPct(count: number, totalJobs: number): number {
-    if (totalJobs <= 0) return 0
-    return Math.max(0, Math.min(100, (count / totalJobs) * 100))
   }
 
   function segmentStyle(count: number, totalJobs: number): string {
@@ -258,7 +241,7 @@
     <div class="workflow-list">
       {#each filteredWorkflows as wf}
         <a
-          href="#/workflows/{wf.rootJobId}"
+          href={workflowHref(wf.rootJobId)}
           class="workflow-card"
           class:has-failures={wf.failedJobs > 0}
           aria-label="View workflow {wf.rootJobType}"
@@ -277,20 +260,29 @@
             <div
               class="progress-bar"
               role="progressbar"
-              aria-valuenow={progressPct(wf)}
+              aria-valuenow={progressPct(wf.seg)}
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-label={`${wf.completedJobs} of ${wf.totalJobs} workflow jobs completed`}
+              aria-label={progressWords(wf.seg)}
             >
               <div class="bar bar-completed" style={segmentStyle(wf.completedJobs, wf.totalJobs)}></div>
               <div class="bar bar-failed" style={segmentStyle(wf.failedJobs, wf.totalJobs)}></div>
               <div class="bar bar-running" style={segmentStyle(wf.segmentRunningJobs, wf.totalJobs)}></div>
               <div class="bar bar-pending" style={segmentStyle(wf.pendingJobs, wf.totalJobs)}></div>
             </div>
-            <div class="progress-text">
+            <div class="progress-text" title={wf.seg.clamped ? 'The server reported more jobs than the total; the bar is clamped to fit.' : undefined}>
               <span>{wf.completedJobs}/{wf.totalJobs} completed</span>
               {#if wf.failedJobs > 0}
                 <span class="failed-count">{wf.failedJobs} failed</span>
+              {/if}
+              {#if wf.runningJobs > 0}
+                <span title="Running and pending jobs together: the server's roll-up does not split them.">{wf.runningJobs} in progress</span>
+              {/if}
+              {#if wf.pendingJobs > 0}
+                <span title="Neither completed, failed nor in progress (for example cancelled).">{wf.pendingJobs} other</span>
+              {/if}
+              {#if wf.seg.clamped}
+                <span class="clamped">counts exceed total</span>
               {/if}
             </div>
           </div>
@@ -421,16 +413,18 @@
     background: var(--sig-ok);
   }
 
+  /* A pattern as well as red, so failure reads without colour. */
   .bar-failed {
-    background: var(--sig-danger);
+    background: repeating-linear-gradient(135deg, var(--sig-danger) 0 var(--sp-1), color-mix(in srgb, var(--sig-danger) 55%, var(--bg-sunken)) var(--sp-1) var(--sp-2));
   }
 
   .bar-running {
     background: var(--sig-info);
   }
 
+  /* The remainder is not "pending": the roll-up leaves cancelled jobs here, so it is neutral, not amber. */
   .bar-pending {
-    background: var(--sig-warn);
+    background: var(--sig-neutral);
   }
 
   .progress-text {
@@ -446,6 +440,10 @@
   .failed-count {
     color: var(--sig-danger);
     font-weight: var(--fw-head);
+  }
+
+  .clamped {
+    color: var(--sig-warn);
   }
 
   .card-footer {

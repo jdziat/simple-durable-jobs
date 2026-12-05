@@ -90,7 +90,7 @@
   })
 </script>
 
-<header class="ticker">
+<header class="ticker" class:paused={liveMode === 'paused'}>
   <div class="ticker-left">
     <span class="app-identity" title={appName}>
       <span class="app-full">{appName}</span>
@@ -139,6 +139,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: var(--sp-3);
     min-height: var(--chrome-h);
     padding: 0 var(--sp-4);
     border-bottom: var(--border-strong);
@@ -152,6 +153,29 @@
     align-items: center;
     gap: var(--sp-3);
     min-width: 0;
+  }
+
+  /* The left group gives way before it can run under the status strip or the controls. */
+  .ticker-left {
+    flex: 0 1 auto;
+    overflow: hidden;
+  }
+
+  .ticker-right {
+    flex: 0 0 auto;
+  }
+
+  :global(.shell-status) {
+    flex: 0 1 auto;
+  }
+
+  /* While frozen the heartbeat reads "lists frozen at HH:MM:SS", the longest text on the bar:
+     below this width the clock and the heartbeat line go, so the strip and the controls keep their room. */
+  @media (min-width: 768px) and (max-width: 1599px) {
+    .ticker.paused .clock,
+    .ticker.paused .heartbeat-line {
+      display: none;
+    }
   }
 
   .app-identity,
