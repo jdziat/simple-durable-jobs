@@ -2,7 +2,7 @@
 
 import { ageHeatLevel, type AgeHeatLevel } from './ageHeat'
 import { emptyFilter, jobsHash, type JobsStatus } from './jobsQuery'
-import { failureRatePct, formatFailureRate } from './statusStrip'
+import { failRateLevel, failureRatePct, formatFailureRate, type FailRateLevel } from './statusStrip'
 
 /** The most ids one bulk RPC accepts (ui/service.go maxBulkJobIDs). */
 export const MAX_RETRY_ALL = 1000
@@ -73,21 +73,35 @@ export function toQueueRow(q: ProtoQueue): QueueRow {
 }
 
 /** The tooltip for every "Open work" figure: the exact composition, and that running jobs are in it. */
-export const OPEN_WORK_NOTE = 'Open work: pending + running + retrying + waiting + paused jobs (everything not finished or failed). Running jobs are included, so this is not only what is waiting.'
+export const OPEN_WORK_NOTE = 'Open work: pending + running + retrying + waiting jobs. Running jobs are included, so this is not only what is waiting. Paused jobs are counted separately (Paused jobs).'
+
+/** The tooltip for every "Paused jobs" figure: parked on purpose, so they are not part of Open work. */
+export const PAUSED_JOBS_NOTE = 'Paused jobs: jobs someone paused. They are parked on purpose, so they are not in Open work. (Distinct from a paused queue.)'
 
 /**
  * OPEN WORK (it was labelled "backlog", which reads as waiting-only), defined once: work that is not finished
- * and not failed: pending + running + retrying + waiting + paused jobs. The Dashboard's header figure, its Top queues table and the Queues table all
- * call this, so the same queue never shows two backlogs. (The Queues table also shows Pending and
- * Running on their own, which are parts of it.)
+ * and not failed, and not parked on purpose: pending + running + retrying + waiting jobs. PAUSED jobs are excluded and
+ * shown on their own (they used to be inside it, so 13 open work sat beside 6 pending + 5 running and did not add up).
+ * The Dashboard's header figure (`backlogOf`), its Top queues table and the Queues table all call this, so the
+ * same queue never shows two backlogs and the parts add up on sight.
  */
-export function queueBacklog(q: Pick<QueueRow, 'pending' | 'running' | 'paused' | 'retrying' | 'waiting'>): number {
-  return q.pending + q.running + q.paused + q.retrying + q.waiting
+export function queueBacklog(q: Pick<QueueRow, 'pending' | 'running' | 'retrying' | 'waiting'>): number {
+  return q.pending + q.running + q.retrying + q.waiting
+}
+
+/** "4 pending + 4 running + 0 retrying + 0 waiting": the sum behind an Open work figure, for its tooltip. */
+export function openWorkParts(q: Pick<QueueRow, 'pending' | 'running' | 'retrying' | 'waiting'>): string {
+  return `${q.pending} pending + ${q.running} running + ${q.retrying} retrying + ${q.waiting} waiting`
 }
 
 /** Failed share of this queue's finished jobs (the same definition the status strip uses), or null. */
 export function queueFailureRate(row: Pick<QueueRow, 'failed' | 'completed' | 'cancelled'>): number | null {
   return failureRatePct(row.failed, row.completed, row.cancelled)
+}
+
+/** Severity of this queue's lifetime failure rate: the same thresholds as the header chip and the Dashboard card. */
+export function queueRateLevel(row: Pick<QueueRow, 'failed' | 'completed' | 'cancelled'>): FailRateLevel {
+  return failRateLevel(queueFailureRate(row))
 }
 
 export function rateText(row: Pick<QueueRow, 'failed' | 'completed' | 'cancelled'>): string {
@@ -111,9 +125,13 @@ export function queueAgeLevel(row: Pick<QueueRow, 'oldestPendingAt'>, now: numbe
   return ageHeatLevel(Math.max(0, Math.floor((now - row.oldestPendingAt) / 1000)))
 }
 
-/** A paused queue that still holds pending jobs: its backlog grows while nothing claims it. */
-export function pausedBacklogGrowing(row: Pick<QueueRow, 'isPaused' | 'pending'>): boolean {
-  return row.isPaused && row.pending > 0
+/**
+ * A PAUSED QUEUE that still holds work nobody will claim: its open work (pending, retrying, waiting) piles up.
+ * Explicitly about the queue's pause flag and its open work, never about paused JOBS (those are parked on
+ * purpose and are not open work).
+ */
+export function pausedBacklogGrowing(row: Pick<QueueRow, 'isPaused' | 'pending' | 'running' | 'retrying' | 'waiting'>): boolean {
+  return row.isPaused && row.pending + row.retrying + row.waiting > 0
 }
 
 // ---- the Mix bar -----------------------------------------------------------
@@ -152,7 +170,7 @@ export function mixLabel(row: QueueRow): string {
 
 // ---- sort, filter, URL -----------------------------------------------------
 
-export type QueueSortKey = 'attention' | 'name' | 'backlog' | 'pending' | 'running' | 'failed' | 'rate' | 'oldest' | 'total'
+export type QueueSortKey = 'attention' | 'name' | 'backlog' | 'pending' | 'running' | 'paused' | 'failed' | 'rate' | 'oldest' | 'total'
 export type SortDir = 'asc' | 'desc'
 
 export const SORT_OPTIONS: { value: QueueSortKey; label: string }[] = [
@@ -161,6 +179,7 @@ export const SORT_OPTIONS: { value: QueueSortKey; label: string }[] = [
   { value: 'backlog', label: 'Most open work' },
   { value: 'pending', label: 'Most pending' },
   { value: 'running', label: 'Most running' },
+  { value: 'paused', label: 'Most paused jobs' },
   { value: 'failed', label: 'Most failed' },
   { value: 'rate', label: 'Highest failure rate' },
   { value: 'oldest', label: 'Oldest pending' },
@@ -246,6 +265,7 @@ export function sortQueues(rows: readonly QueueRow[], key: QueueSortKey, dir: So
       case 'backlog': return sign * (queueBacklog(a) - queueBacklog(b)) || byName(a, b)
       case 'pending': return sign * (a.pending - b.pending) || byName(a, b)
       case 'running': return sign * (a.running - b.running) || byName(a, b)
+      case 'paused': return sign * (a.paused - b.paused) || byName(a, b)
       case 'failed': return sign * (a.failed - b.failed) || byName(a, b)
       case 'total': return sign * (a.total - b.total) || byName(a, b)
       case 'rate': return sign * (rate(a) - rate(b)) || byName(a, b)

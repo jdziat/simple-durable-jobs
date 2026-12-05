@@ -29,7 +29,18 @@ test.describe('Scheduled Page', () => {
     const cells = row.locator('td')
     await expect(cells.nth(3)).not.toHaveText('—')
     await expect(cells.nth(3)).toContainText('in ')
-    await expect(cells.nth(4)).toHaveText('—')
+    // I6: the seed has never fired, so there is no Last run column at all (and no column of dashes in its place):
+    // the cell after Next run is the health badge.
+    await expect(page.locator('.scheduled-table thead th', { hasText: 'Last run' })).toHaveCount(0)
+    // The badge is in the Health COLUMN: find the column by its header text, not by a hard-coded position.
+    const headers = (await page.locator('.scheduled-table thead th').allInnerTexts()).map((t) => t.replace(/[↑↓↕]/g, '').trim().toLowerCase())
+    const health = headers.indexOf('health')
+    expect(health).toBeGreaterThan(headers.indexOf('next run'))
+    await expect(cells.nth(health)).toContainText('On track')
+    await expect(cells.nth(health).locator('.health-badge')).toHaveCount(1)
+    // ...and no other cell holds it (dropping or moving the column breaks this).
+    for (let i = 0; i < headers.length; i++) if (i !== health) await expect(cells.nth(i).locator('.health-badge')).toHaveCount(0)
+    await expect(cells).toHaveCount(headers.length)
   })
 
   test('shows scheduled queue', async ({ page }) => {

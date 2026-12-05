@@ -286,6 +286,7 @@ a {
 }
 
 .table-scroll {
+  position: relative; /* containing block for the visually-hidden labels inside */
   overflow-x: auto;
 }
 
@@ -322,10 +323,14 @@ a {
   outline-offset: 2px;
 }
 
+/* SELECTED is a tint with an inset edge and a heavier word; the solid accent fill is only the primary action.
+   (Two solid blue selected states beside one primary button read as three primary actions.) */
 .ctl[aria-pressed='true'] {
   border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-raised));
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--fg-primary);
+  font-weight: var(--fw-head);
 }
 
 .ctl-badge {

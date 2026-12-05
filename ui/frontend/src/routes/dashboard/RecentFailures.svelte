@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Button from '../../lib/components/Button.svelte'
+  import ReloadButton from '../../lib/components/ReloadButton.svelte'
   import RelativeTime from '../../lib/components/RelativeTime.svelte'
   import StatusBadge from '../../lib/components/StatusBadge.svelte'
   import { FAILURE_ROWS } from '../../lib/dashboardModel'
@@ -31,7 +31,7 @@
     <!-- The call failed: say so. "No failures" is only ever the answer to a call that succeeded. -->
     <div class="inline-error" role="alert">
       <span>{failureLine(error, DASHBOARD)} Recent failures could not be loaded.</span>
-      <Button variant="secondary" size="sm" touch onclick={() => void page.reloadFailures()}>Reload</Button>
+      <ReloadButton variant="secondary" onReload={() => page.reloadFailures()} />
     </div>
   {:else if data && data.rows.length === 0}
     <p class="calm" role="status">No failures</p>

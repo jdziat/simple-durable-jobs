@@ -49,8 +49,9 @@ export function statusHref(status: JobsStatus): string {
   return jobsHash({ ...emptyFilter(), status })
 }
 
-export function backlogOf(stats: Pick<StatsSnapshot, 'totalPending' | 'totalRunning' | 'totalPaused' | 'totalRetrying' | 'totalWaiting'>): number {
-  return stats.totalPending + stats.totalRunning + stats.totalPaused + stats.totalRetrying + stats.totalWaiting
+/** Fleet-wide open work: the same definition as `queueBacklog` (paused jobs excluded, shown on their own). */
+export function backlogOf(stats: Pick<StatsSnapshot, 'totalPending' | 'totalRunning' | 'totalRetrying' | 'totalWaiting'>): number {
+  return queueBacklog({ pending: stats.totalPending, running: stats.totalRunning, retrying: stats.totalRetrying, waiting: stats.totalWaiting })
 }
 
 function count(n: number): string {
@@ -97,16 +98,6 @@ export function deriveVerdict(stats: StatsSnapshot | null, now: number, health: 
       name: `${count(stats.totalFailed)} failed${note}. Show failed jobs`,
     },
     {
-      id: 'failure-rate',
-      label: 'Fleet fail rate · lifetime',
-      value: pct === null ? '—' : formatFailureRate(pct),
-      tone: tone('failure-rate'),
-      quiet: pct === null || pct === 0,
-      href: statusHref('failed'),
-      title: chip('failure-rate')?.title ?? (pct === null ? FAILURE_RATE_NOTE : failureRateTitle(stats.totalFailed, stats.totalCompleted + stats.totalFailed + stats.totalCancelled)),
-      name: `${pct === null ? 'No finished jobs yet' : `${formatFailureRate(pct)} failure rate`}${note}. Show failed jobs`,
-    },
-    {
       id: 'oldest-pending',
       label: 'Oldest pending',
       value: age === null ? '—' : formatAge(age),
@@ -115,6 +106,16 @@ export function deriveVerdict(stats: StatsSnapshot | null, now: number, health: 
       href: options.oldestHref ?? '#/queues',
       title: age === null ? 'Nothing is waiting to be claimed.' : 'Oldest claimable pending job across active queues (paused queues excluded). Opens that queue\'s pending jobs.',
       name: age === null ? `Nothing pending${note}` : `Oldest pending job is ${formatAge(age)} old${note}. Show pending jobs`,
+    },
+    {
+      id: 'failure-rate',
+      label: 'Fleet fail rate · lifetime',
+      value: pct === null ? '—' : formatFailureRate(pct),
+      tone: tone('failure-rate'),
+      quiet: pct === null || pct === 0,
+      href: statusHref('failed'),
+      title: chip('failure-rate')?.title ?? (pct === null ? FAILURE_RATE_NOTE : failureRateTitle(stats.totalFailed, stats.totalCompleted + stats.totalFailed + stats.totalCancelled)),
+      name: `${pct === null ? 'No finished jobs yet' : `${formatFailureRate(pct)} failure rate`}${note}. Show failed jobs`,
     },
     {
       id: 'workers',

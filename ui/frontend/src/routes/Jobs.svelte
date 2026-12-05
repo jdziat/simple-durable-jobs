@@ -3,14 +3,14 @@
   import Button from '../lib/components/Button.svelte'
   import ConfirmDialog from '../lib/components/ConfirmDialog.svelte'
   import PageHeader from '../lib/components/PageHeader.svelte'
-  import { ageRuleFor } from '../lib/ageHeat'
-  import { friendlyError } from '../lib/loadError'
+    import { friendlyError } from '../lib/loadError'
   import { absolute } from '../lib/time'
   import ActiveChips from './jobs/ActiveChips.svelte'
   import JobsBulkBar from './jobs/JobsBulkBar.svelte'
   import FailureSummary from './jobs/FailureSummary.svelte'
   import JobsFilters from './jobs/JobsFilters.svelte'
   import JobsPresets from './jobs/JobsPresets.svelte'
+  import JobsViews from './jobs/JobsViews.svelte'
   import JobsTable from './jobs/JobsTable.svelte'
   import ShortcutsHelp from './jobs/ShortcutsHelp.svelte'
   import { attachJobsKeys } from './jobs/jobsKeys'
@@ -24,7 +24,6 @@
 
   let narrow = $state(window.matchMedia('(max-width: 639px)').matches)
   let helpOpen = $state(false)
-  let infoOpen = $state(false)
   // The opt-in inside the bulk delete confirm; it never carries over to the next confirm.
   let includeActive = $state(false)
   $effect(() => { if (!page.confirm) includeActive = false })
@@ -49,34 +48,23 @@
 </script>
 
 <div class="jobs-page" class:has-selection={page.selected.size > 0}>
-  <PageHeader title="Jobs" />
+  <PageHeader title="Jobs">
+    {#snippet actions()}
+      <!-- Views is not one of the filters: it is the saved ones, so it lives with the page's other actions. -->
+      {#if !narrow}<JobsViews {page} alignEnd />{/if}
+      <button type="button" class="help-btn" aria-label="Keyboard shortcuts" onclick={() => { helpOpen = true }}><kbd>?</kbd> Shortcuts</button>
+    {/snippet}
+  </PageHeader>
 
-  <JobsPresets {page} />
-  <JobsFilters {page} {narrow} />
+  <!-- One row on a desktop: the presets, search, status, queue, More filters, Views and Clear. -->
+  <div class="control-row">
+    <JobsPresets {page} />
+    <JobsFilters {page} {narrow} />
+  </div>
   <ActiveChips {page} {narrow} />
   <FailureSummary {page} />
 
   <JobsBulkBar {page} />
-
-  {#if !narrow}
-    <div class="table-meta">
-      <button
-        type="button"
-        class="info-btn"
-        aria-label="About sorting and age colours"
-        aria-expanded={infoOpen}
-        title="Sortable columns sort the full result set (Duration is computed and not sortable)."
-        onclick={() => { infoOpen = !infoOpen }}
-      ><span aria-hidden="true">i</span></button>
-      {#if infoOpen}
-        <div class="info-pop" data-testid="info-pop" role="note">
-          <p>Sortable columns sort the full result set (Duration is computed and not sortable).</p>
-          <p>Age: {ageRuleFor('pending').note} {ageRuleFor('running').note}</p>
-        </div>
-      {/if}
-      <button type="button" class="help-btn" aria-label="Keyboard shortcuts" onclick={() => { helpOpen = true }}><kbd>?</kbd> Shortcuts</button>
-    </div>
-  {/if}
 
   {#if page.error && page.hasData}
     {@const friendly = friendlyError(page.error)}
@@ -197,18 +185,26 @@
 <style>
   .jobs-page {
     display: grid;
+    /* One explicit column: a wide child (a table, the timeline) scrolls inside itself instead of stretching the page. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-3);
     min-width: 0;
   }
 
-  .table-meta {
+  /* The presets, search, status, queue, More filters, Views and Clear share one wrapping row. */
+  .control-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-2);
-    color: var(--fg-secondary);
-    font-size: var(--fs-label);
+    gap: var(--sp-2) var(--sp-3);
+    min-width: 0;
+  }
+
+  @media (max-width: 639px) {
+    .control-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   /* Room for the fixed bulk bar on phones so it never covers the last card. */
@@ -229,22 +225,6 @@
       scroll-padding-top: calc(var(--chrome-h) + var(--sp-4));
       scroll-padding-bottom: calc(var(--bulk-bar-h, 0px) + var(--chrome-h) + var(--sp-4));
     }
-  }
-
-  .info-pop {
-    flex-basis: 100%;
-    order: 3;
-    display: grid;
-    gap: var(--sp-1);
-    padding: var(--sp-2) var(--sp-3);
-    border: var(--border);
-    border-radius: var(--radius-input);
-    background: var(--bg-raised);
-    color: var(--fg-secondary);
-  }
-
-  .info-pop p {
-    margin: 0;
   }
 
   .scope {
@@ -320,30 +300,6 @@
     border: solid var(--bg-base);
     border-width: 0 2px 2px 0;
     transform: rotate(45deg);
-  }
-
-  .info-btn {
-    display: inline-grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: var(--border-strong);
-    border-radius: var(--radius-round);
-    background: transparent;
-    color: var(--fg-secondary);
-    font-family: var(--font-mono);
-    font-size: var(--fs-label);
-    cursor: help;
-  }
-
-  .info-btn:hover {
-    color: var(--fg-primary);
-  }
-
-  .info-btn:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
   }
 
   .help-btn {

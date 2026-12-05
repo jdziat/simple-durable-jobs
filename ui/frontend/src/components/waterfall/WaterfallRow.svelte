@@ -1,7 +1,7 @@
 <script lang="ts">
   import { statusToken } from '../../lib/status'
   import {
-    barCoords, formatDuration, jobDurationMs, markerShape, ongoingLayout, pendingMarkerX, BAR_HEIGHT, MARKER_HALF, NO_START_LABEL, ROW_HEIGHT,
+    barCoords, formatDuration, jobDurationMs, markerShape, ongoingLayout, pendingMarkerX, noStartLabelX, BAR_HEIGHT, MARKER_HALF, NO_START_LABEL, ROW_HEIGHT,
     type Row, type Scale,
   } from '../../lib/waterfall/geometry'
   import WaterfallLabel from './WaterfallLabel.svelte'
@@ -54,6 +54,7 @@
   let shape = $derived(job ? markerShape(job.status) : 'diamond')
   // No start time means no time position: the marker is pinned to the track's left gutter, with a label.
   let mx = $derived(pendingMarkerX(scale))
+  let labelX = $derived(noStartLabelX(scale, connector))
   let elapsed = $derived(dur !== null ? `${formatDuration(dur)} elapsed` : '')
   let ongoing = $derived(c && c.ongoing ? ongoingLayout(c, scale, elapsed.length) : null)
 </script>
@@ -110,7 +111,9 @@
               <path class="shape" d={`M 0 ${-MARKER_HALF} L ${MARKER_HALF} 0 L 0 ${MARKER_HALF} L ${-MARKER_HALF} 0 Z`} />
             {/if}
           </g>
-          <text class="no-start" x={mx + MARKER_HALF + 8} y={mid + 4}>{NO_START_LABEL}</text>
+          {#if labelX !== null}
+            <text class="no-start" x={labelX} y={mid + 4}>{NO_START_LABEL}</text>
+          {/if}
         {:else}
           <g>
             <title>{job.type}: {dur !== null ? `${formatDuration(dur)} (${job.status})` : job.status}</title>

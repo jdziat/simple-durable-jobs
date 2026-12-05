@@ -9,6 +9,7 @@
     name,
     label,
     class: className = '',
+    title,
     oninput,
   }: {
     value?: string
@@ -21,6 +22,8 @@
     /** Accessible name when there is no visible <label>. */
     label?: string
     class?: string
+    /** Tooltip (the full description when the placeholder is short). */
+    title?: string
     oninput?: (event: Event) => void
   } = $props()
 </script>
@@ -33,6 +36,7 @@
   {placeholder}
   {disabled}
   aria-label={label}
+  {title}
   aria-invalid={invalid ? 'true' : undefined}
   bind:value
   {oninput}

@@ -14,6 +14,8 @@ import {
   planRetry,
   purgeScope,
   queueBacklog,
+  queueRateLevel,
+  openWorkParts,
   RETRY_CONFIRM_WORD,
   retryConfirmCopy,
   retryFailureMessage,
@@ -86,7 +88,7 @@ describe('failure rate: the strip definition', () => {
       NOW,
       { error: false, lastUpdated: NOW },
     )
-    expect(strip.chips.find((c) => c.id === 'failure-rate')?.label).toBe(`${rateText(r)} fleet fail rate · lifetime`)
+    expect(strip.chips.find((c) => c.id === 'failure-rate')?.label).toBe(`${rateText(r)} lifetime fail rate`)
   })
 })
 
@@ -107,9 +109,15 @@ describe('queueAgeLevel: shared pending thresholds', () => {
   })
 
   test('paused with pending jobs is "backlog growing"; paused and empty, or active, is not', () => {
-    expect(pausedBacklogGrowing({ isPaused: true, pending: 2 })).toBe(true)
-    expect(pausedBacklogGrowing({ isPaused: true, pending: 0 })).toBe(false)
-    expect(pausedBacklogGrowing({ isPaused: false, pending: 9 })).toBe(false)
+    const z = { pending: 0, running: 0, retrying: 0, waiting: 0 }
+    expect(pausedBacklogGrowing({ ...z, isPaused: true, pending: 2 })).toBe(true)
+    expect(pausedBacklogGrowing({ ...z, isPaused: true, retrying: 1 })).toBe(true)
+    expect(pausedBacklogGrowing({ ...z, isPaused: true })).toBe(false)
+    // Running jobs are already claimed, and paused JOBS are parked on purpose: neither piles up.
+    expect(pausedBacklogGrowing({ ...z, isPaused: true, running: 4 })).toBe(false)
+    // ...nor do paused jobs: the row has some, the QUEUE is paused, and still nothing is piling up.
+    expect(pausedBacklogGrowing({ ...z, isPaused: true, paused: 3 } as Parameters<typeof pausedBacklogGrowing>[0])).toBe(false)
+    expect(pausedBacklogGrowing({ ...z, isPaused: false, pending: 9 })).toBe(false)
   })
 })
 
@@ -145,9 +153,10 @@ describe('sort', () => {
     expect(names('name', 'desc')).toEqual(['d', 'c', 'b', 'a'])
   })
 
-  test('backlog is pending + running + retrying + waiting + paused, never finished or failed jobs', () => {
+  test('open work is pending + running + retrying + waiting: paused jobs are shown separately, finished and failed are not in it', () => {
     const r = row({ pending: 1, running: 2, retrying: 3, waiting: 4, paused: 5, completed: 100, failed: 50, cancelled: 9 })
-    expect(queueBacklog(r)).toBe(15)
+    expect(queueBacklog(r)).toBe(10)
+    expect(openWorkParts(r)).toBe('1 pending + 2 running + 3 retrying + 4 waiting')
     expect(sortQueues([row({ name: 'x', pending: 1 }), row({ name: 'y', running: 3 }), row({ name: 'z', failed: 99 })], 'backlog', 'desc', NOW).map((q) => q.name)).toEqual(['y', 'x', 'z'])
   })
 
@@ -185,7 +194,7 @@ describe('the phone sort Select represents any applied sort', () => {
   test('every key in its natural direction is a choice, and the default selects "Needs attention first"', () => {
     const s = sortSelect({ sort: 'attention', dir: 'desc' })
     expect(s.value).toBe('attention:desc')
-    expect(s.options.map((o) => o.value)).toEqual(['attention:desc', 'name:asc', 'backlog:desc', 'pending:desc', 'running:desc', 'failed:desc', 'rate:desc', 'oldest:desc', 'total:desc'])
+    expect(s.options.map((o) => o.value)).toEqual(['attention:desc', 'name:asc', 'backlog:desc', 'pending:desc', 'running:desc', 'paused:desc', 'failed:desc', 'rate:desc', 'oldest:desc', 'total:desc'])
   })
 
   test('a header-reversed column (failed ascending) is added as its own option and selected', () => {
@@ -326,5 +335,22 @@ describe('confirm copy', () => {
     expect(retryFailureMessage('emails', 40, '[canceled] The operation was aborted due to timeout', 30)).toBe('Retry on "emails" took longer than 30s. Some of the 40 jobs may have been retried; the list was refreshed.')
     expect(retryFailureMessage('emails', 40, 'db is down', 30)).toBe('Retry on "emails" failed: db is down. Some of the 40 jobs may have been retried; the list was refreshed.')
     expect(retryFailureMessage('emails', 1, '', 30)).toBe('Retry on "emails" failed. The job may have been retried; the list was refreshed.')
+  })
+})
+
+describe('queueRateLevel: the Queues column wears the same severity as the chip and the card', () => {
+  const r = (failed: number, completed: number, cancelled = 0) => queueRateLevel({ failed, completed, cancelled })
+  test('boundaries 0.99 / 1 / 4.99 / 5 percent', () => {
+    expect(r(99, 9901)).toBe('neutral')
+    expect(r(1, 99)).toBe('warn')
+    expect(r(499, 9501)).toBe('warn')
+    expect(r(5, 95)).toBe('danger')
+    expect(r(0, 0)).toBe('neutral')
+  })
+  test('cancelled jobs are in the denominator (the one formula)', () => {
+    // 1 / (98 + 1 + 1) = 1.0% amber; without the cancelled one in the denominator it would be 1/99 = 1.01%: same band, so probe the edge:
+    expect(r(5, 90, 5)).toBe('danger') // 5 / 100
+    expect(r(5, 95, 0)).toBe('danger') // 5 / 100
+    expect(r(5, 95, 1)).toBe('warn') // 5 / 101 = 4.95%
   })
 })

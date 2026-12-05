@@ -10,13 +10,42 @@ function hourLabel(hour: number, minute: number): string {
   return minute === 0 ? `${h} ${suffix}` : `${h}:${String(minute).padStart(2, '0')} ${suffix}`
 }
 
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+/** "weekday", "Monday", "Monday to Friday", "Monday, Wednesday and Friday"; null when the field is not a plain list of days. */
+function daysOfWeek(field: string): string | null {
+  if (field === '1-5') return 'weekday'
+  if (field === '0,6' || field === '6,0' || field === '6,7') return 'weekend day'
+  const days: number[] = []
+  const parts = field.split(',')
+  for (const part of parts) {
+    const range = part.match(/^([0-7])-([0-7])$/)
+    if (range) {
+      if (parts.length > 1 || Number(range[1]) >= Number(range[2])) return null
+      return `${DAY_NAMES[Number(range[1])]} to ${DAY_NAMES[Number(range[2])]}`
+    }
+    if (!/^[0-7]$/.test(part)) return null
+    days.push(Number(part))
+  }
+  const names = days.map((d) => DAY_NAMES[d])
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
 export function cronToProse(expr: string): string {
   const raw = expr.trim()
   const parts = raw.split(/\s+/)
   if (parts.length !== 5) return raw
 
   const [minute, hour, dom, month, dow] = parts
-  if (month !== '*') return raw
+  if (month !== '*') {
+    // A fixed date in a fixed month ("0 0 30 2 *"): said as a date, even when the date does not exist (that is
+    // the point of showing it: the schedule is flagged "never fires" beside it).
+    if (/^\d+$/.test(minute) && /^\d+$/.test(hour) && /^\d+$/.test(dom) && /^([1-9]|1[0-2])$/.test(month) && dow === '*' && Number(minute) <= 59 && Number(hour) <= 23) {
+      return `every year on ${Number(dom)} ${MONTH_NAMES[Number(month)]} at ${hourLabel(Number(hour), Number(minute))}`
+    }
+    return raw
+  }
 
   const everyMinute = minute.match(/^\*\/(\d+)$/)
   if (everyMinute && hour === '*' && dom === '*' && dow === '*') {
@@ -36,9 +65,9 @@ export function cronToProse(expr: string): string {
     const h = Number(hour)
     if (m > 59 || h > 23) return raw
     if (dom === '*' && dow === '*') return `every day at ${hourLabel(h, m)}`
-    if (dom === '*' && /^[0-7]$/.test(dow)) {
-      const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-      return `every ${days[Number(dow)]} at ${hourLabel(h, m)}`
+    if (dom === '*' && dow !== '*') {
+      const days = daysOfWeek(dow)
+      if (days !== null) return `every ${days} at ${hourLabel(h, m)}`
     }
     if (/^\d+$/.test(dom) && dow === '*') return `every month on day ${Number(dom)} at ${hourLabel(h, m)}`
   }

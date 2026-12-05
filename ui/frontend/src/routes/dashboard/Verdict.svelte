@@ -4,7 +4,19 @@
   import { formatAge } from '../../lib/statusStrip'
   import type { DashboardPage } from './dashboardPage.svelte'
 
-  let { page, onReload }: { page: DashboardPage; onReload: () => void } = $props()
+  let { page, onReload }: { page: DashboardPage; onReload: () => unknown } = $props()
+
+  // Disabled and "Reloading…" while the read is in flight.
+  let busy = $state(false)
+  async function reload() {
+    if (busy) return
+    busy = true
+    try {
+      await onReload()
+    } finally {
+      busy = false
+    }
+  }
 
   let verdict = $derived(page.verdict)
   let stale = $derived(verdict.state === 'stale')
@@ -18,7 +30,7 @@
     <strong class="state-word">{verdict.headline}</strong>
     {#if stale}
       <span class="since">last update {verdict.staleForMs > 0 ? `${formatAge(verdict.staleForMs)} ago` : 'unknown'}</span>
-      <button type="button" class="reload" onclick={onReload}>Reload</button>
+      <button type="button" class="reload" disabled={busy} aria-busy={busy} onclick={() => void reload()}>{busy ? 'Reloading…' : 'Reload'}</button>
     {/if}
   </div>
 
@@ -102,7 +114,12 @@
     cursor: pointer;
   }
 
-  .reload:hover {
+  .reload:disabled {
+    cursor: progress;
+    opacity: var(--opacity-disabled);
+  }
+
+  .reload:hover:not(:disabled) {
     background: var(--bg-sunken);
   }
 
@@ -177,9 +194,16 @@
     white-space: nowrap;
   }
 
-  /* A real zero or an absent figure steps back so a count that matters stands out. */
+  /* A real zero or an absent figure steps back so a count that matters stands out: a smaller figure in the
+     quiet text colour, and the card gives up its raised fill. A calm page is a row of quiet outlines. */
+  .ops-cell.quiet {
+    background: transparent;
+    box-shadow: none;
+  }
+
   .ops-cell.quiet strong {
     color: var(--fg-secondary);
+    font-size: var(--fs-section);
     font-weight: var(--fw-body);
   }
 

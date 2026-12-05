@@ -20,6 +20,8 @@ import {
   SORT_KEYS,
   toScheduleRow,
   type ScheduleRow,
+  hasAnyLastRun,
+  scheduleJobsHref,
 } from './scheduledModel'
 
 const NOW = 1_800_000_000_000
@@ -92,7 +94,7 @@ describe('countdown', () => {
 
   test('last run: how long ago, or a dash when it has not fired', () => {
     expect(lastRunText(NOW - 125_000, NOW)).toBe('2m5s ago')
-    expect(lastRunText(null, NOW)).toBe('—')
+    expect(lastRunText(null, NOW)).toBe('never run')
   })
 })
 
@@ -236,5 +238,18 @@ describe('URL', () => {
   test('garbage never throws and falls back to the default', () => {
     expect(parseScheduledQuery('#/scheduled?health=zzz&sort=what:up')).toEqual({ name: '', queue: '', health: '', sort: 'nextRun', dir: 'asc' })
     expect(parseScheduledQuery(undefined as unknown as string).sort).toBe('nextRun')
+  })
+})
+
+describe('the Last run column and the jobs link', () => {
+  test('the Last run column exists only when some schedule has fired', () => {
+    expect(hasAnyLastRun([row({ lastRun: null }), row({ lastRun: null })])).toBe(false)
+    expect(hasAnyLastRun([row({ lastRun: null }), row({ lastRun: NOW - 1000 })])).toBe(true)
+    expect(hasAnyLastRun([])).toBe(false)
+  })
+
+  test('a schedule links to the jobs of its type in its queue (the name IS the type it enqueues)', () => {
+    expect(scheduleJobsHref({ name: 'daily-report', queue: 'emails' })).toBe('#/jobs?all=1&queue=emails&type=daily-report')
+    expect(scheduleJobsHref({ name: 'cleanup', queue: '' })).toBe('#/jobs?all=1&type=cleanup')
   })
 })

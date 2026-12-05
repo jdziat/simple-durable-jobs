@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   confirmCopy, displayStatus, isRunning, jobActions, jobCrumbs, jobPollMs, mapJob, queueHref, relationsOf,
-  similarFailedHref, similarLabel, jobHref, workflowHref, restartCaption, restartRisk, RESTART_RISK, jobViewState, uniqueReason, type FanOutInfo, type JobDetail,
+  similarFailedHref, similarLabel, jobHref, workflowHref, restartCaption, restartRisk, similarView, RESTART_RISK, jobViewState, uniqueReason, type FanOutInfo, type JobDetail,
 } from './jobModel'
 
 const base = (over: Partial<JobDetail> = {}): JobDetail => ({
@@ -261,6 +261,13 @@ describe('jobViewState: a page on screen beats an error (F1)', () => {
     expect(jobViewState({ ...base, loading: true, hasJob: true }).kind).toBe('loading')
     expect(jobViewState(base).kind).toBe('loading')
   })
+
+  test('a reload in flight on the FAILED page keeps the failed page (so its Reload button can say Reloading)', () => {
+    expect(jobViewState({ ...base, loading: true, hasError: true })).toEqual({ kind: 'failed', stale: false })
+    // ...but a first load (no error yet) and a foreground reload of a good page are still the skeleton.
+    expect(jobViewState({ ...base, loading: true }).kind).toBe('loading')
+    expect(jobViewState({ ...base, loading: true, hasError: true, hasJob: true }).kind).toBe('loading')
+  })
 })
 
 describe('uniqueReason: the dead-letter strip does not repeat the error above it', () => {
@@ -278,5 +285,25 @@ describe('uniqueReason: the dead-letter strip does not repeat the error above it
     expect(uniqueReason('manually dead-lettered by ops', 'boom')).toBe('manually dead-lettered by ops')
     expect(uniqueReason('max retries exhausted', '')).toBe('max retries exhausted')
     expect(uniqueReason('', 'boom')).toBe('')
+  })
+})
+
+describe('similarView: a count of zero is not a link', () => {
+  test('a job that is not failed and a type with no failures: plain words, never a link to an empty list', () => {
+    expect(similarView('GenerateReport', 0, false)).toEqual({ kind: 'none', text: 'No other failed GenerateReport jobs' })
+  })
+
+  test('a failed job counts itself: one failure of its type means no OTHER failed job', () => {
+    expect(similarView('SendEmail', 1, true)).toEqual({ kind: 'none', text: 'No other failed SendEmail jobs' })
+    expect(similarView('SendEmail', 5, true)).toMatchObject({ kind: 'link', label: 'Failed SendEmail jobs (5)', href: '#/jobs?status=attention&type=SendEmail' })
+  })
+
+  test('a count of one on a job that is NOT failed is a real other job: a link', () => {
+    expect(similarView('SendEmail', 1, false)).toMatchObject({ kind: 'link', label: 'Failed SendEmail jobs (1)' })
+  })
+
+  test('an unknown count still links (the list can answer it); no type shows nothing', () => {
+    expect(similarView('SendEmail', null, true)).toMatchObject({ kind: 'link', label: 'Failed SendEmail jobs' })
+    expect(similarView('', 3, false)).toBeNull()
   })
 })

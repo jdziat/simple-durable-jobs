@@ -17,7 +17,7 @@
       list.push({ id: 'retry', label: `Retry failed (${queue.failed.toLocaleString('en-US')})`, class: 'btn-retry-failed', disabled: !retry.ok, hint: retry.ok ? undefined : retry.reason })
       list.push({ id: 'purge-failed', label: 'Purge failed', class: 'btn-purge', danger: true })
     }
-    if (queue.completed > 0) list.push({ id: 'purge-completed', label: 'Purge completed', class: 'btn-purge-secondary', danger: true })
+    if (queue.completed > 0) list.push({ id: 'purge-completed', label: 'Purge completed', class: 'btn-purge-secondary' })
     return list
   })
 

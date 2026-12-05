@@ -12,6 +12,7 @@ import {
   topQueues,
   type VerdictCell,
 } from './dashboardModel'
+import { formatFailureRate } from './statusStrip'
 import { queueBacklog as queueBacklogOfRow, rateText, type QueueRow } from './queuesModel'
 import { deriveStatusStrip, NO_WORKER_GRACE_MS, type StatusHealth } from './statusStrip'
 import { AGE_DANGER_AFTER_SEC, AGE_WARN_AFTER_SEC } from './ageHeat'
@@ -42,7 +43,7 @@ describe('deriveVerdict: one source of truth with the shell status strip', () =>
     const v = deriveVerdict(snap({ totalCompleted: 10 }), NOW, FRESH)
     expect(v.state).toBe('calm')
     expect(v.headline).toBe('All clear')
-    expect(v.cells.map((c) => c.id)).toEqual(['failed', 'failure-rate', 'oldest-pending', 'workers', 'backlog'])
+    expect(v.cells.map((c) => c.id)).toEqual(['failed', 'oldest-pending', 'failure-rate', 'workers', 'backlog'])
     expect(v.cells.map((c) => c.tone)).toEqual(['neutral', 'neutral', 'neutral', 'neutral', 'neutral'])
   })
 
@@ -107,15 +108,17 @@ describe('deriveVerdict: one source of truth with the shell status strip', () =>
     expect(cell(v.cells, 'workers')).toMatchObject({ value: '0', tone: 'neutral', quiet: true })
   })
 
-  test('backlog adds pending, running, paused, retrying and waiting (never completed or failed)', () => {
+  test('open work adds pending, running, retrying and waiting (never paused, completed or failed jobs)', () => {
     const stats = snap({ totalPending: 1, totalRunning: 2, totalPaused: 3, totalRetrying: 4, totalWaiting: 5, totalCompleted: 100, totalFailed: 50, totalCancelled: 9 })
-    expect(backlogOf(stats)).toBe(15)
+    expect(backlogOf(stats)).toBe(12)
     const open = cell(deriveVerdict(stats, NOW, FRESH).cells, 'backlog')
-    expect(open).toMatchObject({ label: 'Open work', value: '15', tone: 'neutral', quiet: false })
-    expect(open.name).toBe('15 open work. Show queues')
-    // The tooltip states the exact composition and that running jobs are included.
-    expect(open.title).toContain('pending + running + retrying + waiting + paused')
+    expect(open).toMatchObject({ label: 'Open work', value: '12', tone: 'neutral', quiet: false })
+    expect(open.name).toBe('12 open work. Show queues')
+    // The tooltip states the exact composition, that running jobs are included, and where paused jobs went.
+    expect(open.title).toContain('pending + running + retrying + waiting')
+    expect(open.title).not.toContain('+ paused')
     expect(open.title).toContain('Running jobs are included')
+    expect(open.title).toContain('Paused jobs are counted separately')
   })
 
   test('a failed poll makes it stale: last-known figures, never All clear, and every name says stale', () => {
@@ -242,8 +245,21 @@ describe('one definition of backlog, on every page', () => {
   test('a queue\'s backlog on the Dashboard is the Queues row\'s backlog', () => {
     const fromDashboard = new Map(topQueues(qs).map((q) => [q.name, queueBacklog(q)]))
     for (const q of qs) expect(fromDashboard.get(q.name)).toBe(queueBacklogOfRow(q as QueueRow))
-    expect(fromDashboard.get('default')).toBe(9)
+    // The paused job is NOT in it: 4 pending + 4 running = 8, which is what the row's own columns add to.
+    expect(fromDashboard.get('default')).toBe(8)
     expect(fromDashboard.get('emails')).toBe(4)
+  })
+
+  test('Open work reconciles on sight: the header, every queue row and the census cells all add up', () => {
+    const stats = snap({ queues: qs, totalPending: 6, totalRunning: 5, totalPaused: 1, totalRetrying: 1, totalWaiting: 0 })
+    const census = Object.fromEntries(statusGroups(stats).flatMap((g) => g.cells).map((c) => [c.id, c.count]))
+    const open = Number(cell(deriveVerdict(stats, NOW, FRESH).cells, 'backlog').value)
+    // header = census cells (pending + running + retrying + waiting), paused jobs shown on their own
+    expect(open).toBe(census.pending + census.running + census.retrying + census.waiting)
+    expect(open + census.paused).not.toBe(open)
+    // = sum of the queue rows, and each row is its own columns' sum
+    expect(open).toBe(qs.reduce((n, q) => n + queueBacklogOfRow(q as QueueRow), 0))
+    for (const q of qs) expect(queueBacklogOfRow(q as QueueRow)).toBe(q.pending + q.running + q.retrying + q.waiting)
   })
 
   test('the header Backlog is the sum of every queue\'s', () => {
@@ -285,6 +301,34 @@ describe('throughput and top queues', () => {
   })
 
   test('failed and completed do not count as backlog', () => {
-    expect(topQueues([queue({ name: 'x', failed: 9, completed: 9 }), queue({ name: 'y', paused: 1 })]).map((q) => q.name)).toEqual(['y', 'x'])
+    expect(topQueues([queue({ name: 'x', failed: 9, completed: 9 }), queue({ name: 'y', pending: 1 })]).map((q) => q.name)).toEqual(['y', 'x'])
+    // paused jobs are parked, not open work: a queue with only those ranks with the empty ones (by name)
+    expect(topQueues([queue({ name: 'x', failed: 9, completed: 9 }), queue({ name: 'y', paused: 1 })]).map((q) => q.name)).toEqual(['x', 'y'])
+  })
+})
+
+describe('Dashboard failure-rate card follows the shared severity', () => {
+  const rateCell = (failed: number, completed: number) => cell(deriveVerdict(snap({ totalFailed: failed, totalCompleted: completed }), NOW, FRESH).cells, 'failure-rate')
+
+  test('under 1% the card is neutral text (the figure is still there), 1% amber, 5% red', () => {
+    expect(rateCell(1, 1999)).toMatchObject({ value: '0.05%', tone: 'neutral' })
+    expect(rateCell(99, 9901).tone).toBe('neutral')
+    expect(rateCell(1, 99).tone).toBe('warn')
+    expect(rateCell(499, 9501).tone).toBe('warn')
+    expect(rateCell(5, 95).tone).toBe('danger')
+    // the seed's 36.8% stays red
+    expect(rateCell(7, 12).tone).toBe('danger')
+  })
+
+  test('a neutral rate still states the exact formula in its tooltip', () => {
+    expect(rateCell(1, 1999).title).toContain('completed + failed + cancelled')
+  })
+
+  test('the Dashboard\'s fleet rate equals the sum over its queues (one formula, one denominator)', () => {
+    const qs = [queue({ name: 'a', failed: 7, completed: 7, cancelled: 1 }), queue({ name: 'b', failed: 2, completed: 40, cancelled: 3 })]
+    const totals = { totalFailed: 9, totalCompleted: 47, totalCancelled: 4, queues: qs }
+    const v = cell(deriveVerdict(snap(totals), NOW, FRESH).cells, 'failure-rate')
+    const denominators = qs.reduce((n, q) => n + q.failed + q.completed + q.cancelled, 0)
+    expect(v.value).toBe(formatFailureRate((9 / denominators) * 100))
   })
 })

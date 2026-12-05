@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { emptyFilter, serializeJobsQuery, type JobsFilter } from '../../lib/jobsQuery'
+  import { serializeJobsQuery, type JobsFilter } from '../../lib/jobsQuery'
+  import { PRESET_FILTERS } from './presets'
   import { stats } from '../../lib/stores/stats.svelte'
   import type { JobsPageController } from './jobsPage.svelte'
 
@@ -9,12 +10,8 @@
   let snapshot = $derived(stats.value)
   // Counts are the status strip's own numbers (lifetime totals from GetStats), so the row
   // never disagrees with the strip; they are omitted until the first stats answer.
-  let presets = $derived<Preset[]>([
-    { id: 'attention', label: 'Needs attention', count: snapshot ? snapshot.totalFailed : null, filter: { ...emptyFilter(), status: 'attention' } },
-    { id: 'stuck', label: 'Stuck pending', count: null, filter: { ...emptyFilter(), status: 'pending', until: '10m' } },
-    { id: 'running', label: 'Running', count: snapshot ? snapshot.totalRunning : null, filter: { ...emptyFilter(), status: 'running' } },
-    { id: 'all', label: 'All', count: null, filter: { ...emptyFilter(), all: true } },
-  ])
+  const COUNT: Record<string, (s: NonNullable<typeof snapshot>) => number> = { attention: (x) => x.totalFailed, running: (x) => x.totalRunning }
+  let presets = $derived<Preset[]>(PRESET_FILTERS.map((p) => ({ ...p, count: snapshot && COUNT[p.id] ? COUNT[p.id](snapshot) : null })))
 
   let current = $derived(serializeJobsQuery(page.filter, { page: false }))
   const pressed = (p: Preset) => serializeJobsQuery(p.filter, { page: false }) === current || (p.id === 'all' && current === '')
@@ -54,10 +51,12 @@
   .n {
     margin-left: var(--sp-2);
     font-feature-settings: var(--num);
-    opacity: 0.85;
+    /* Full strength: opacity here put the count on the active (accent-filled) preset at 4.2:1. */
   }
 
   .notice {
+    order: 30;
+    flex: 1 0 100%;
     display: flex;
     flex-wrap: wrap;
     align-items: center;

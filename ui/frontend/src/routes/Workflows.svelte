@@ -35,13 +35,13 @@
   <PageHeader title="Workflows">
     {#snippet status()}
       {#if page.refreshFailed}
-        <StaleChip testid="workflows-stale" since={page.lastUpdated} onReload={() => void page.reload()} />
+        <StaleChip testid="workflows-stale" since={page.lastUpdated} onReload={() => page.reload()} />
       {/if}
     {/snippet}
   </PageHeader>
 
   {#if failedFirstLoad}
-    <LoadFailure raw={page.error ?? ''} noun={WORKFLOWS} onReload={() => void page.reload()} />
+    <LoadFailure raw={page.error ?? ''} noun={WORKFLOWS} onReload={() => page.reload()} />
   {:else}
     {#if !neverAny}
     <div class="filters" role="search" aria-label="Workflow filters">
@@ -113,6 +113,8 @@
 <style>
   .workflows-page {
     display: grid;
+    /* One explicit column: a wide child (a table, the timeline) scrolls inside itself instead of stretching the page. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-4);
     min-width: 0;
   }

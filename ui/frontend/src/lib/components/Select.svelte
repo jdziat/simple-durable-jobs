@@ -1,5 +1,5 @@
 <script lang="ts">
-  type Option = string | { value: string; label: string }
+  type Option = string | { value: string; label: string; title?: string }
   let {
     value = $bindable(''),
     options,
@@ -23,7 +23,7 @@
     onchange?: (event: Event) => void
   } = $props()
 
-  let normalized = $derived(options.map(o => typeof o === 'string' ? { value: o, label: o } : o))
+  let normalized = $derived(options.map((o): { value: string; label: string; title?: string } => typeof o === 'string' ? { value: o, label: o } : o))
 </script>
 
 <select
@@ -37,7 +37,7 @@
   {onchange}
 >
   {#each normalized as option (option.value)}
-    <option value={option.value}>{option.label}</option>
+    <option value={option.value} title={'title' in option ? option.title : undefined}>{option.label}</option>
   {/each}
 </select>
 

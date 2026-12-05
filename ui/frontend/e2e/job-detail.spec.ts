@@ -91,7 +91,8 @@ test.describe('Job Detail', () => {
     await expect(jobsCrumb).toBeVisible({ timeout: 10000 })
 
     await jobsCrumb.click()
-    await expect(page).toHaveURL(/#\/jobs$/)
+    // A bare #/jobs opens on the triage default while anything has failed (I3), so either form is the list.
+    await expect(page).toHaveURL(/#\/jobs(\?(status=attention|all=1))?$/)
   })
 
   test('delete button navigates back to jobs', async ({ page }) => {

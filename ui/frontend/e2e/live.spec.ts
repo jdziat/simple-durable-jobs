@@ -98,7 +98,8 @@ test.describe('Live updates', () => {
     await page.goto('/#/queues')
     await expect(toggle(page)).toHaveAttribute('data-mode', 'polling', { timeout: 5000 })
     await expect(toggle(page)).toContainText('Polling 5s')
-    // A cap rejection is retried on a long delay, not on the short backoff.
+    // A cap rejection is retried on a long delay, not on the short backoff. A negative: no second attempt appears over
+    // a window longer than the short backoff (1-3s), so there is no event to wait for.
     await page.waitForTimeout(4000)
     expect(attempts).toBe(1)
   })
@@ -127,6 +128,7 @@ test.describe('Live updates', () => {
     const other = await context.newPage()
     try {
       await rpc(other, 'PauseJob', { id })
+      // Frozen lists must NOT show the change: a negative over longer than the event + refresh would take.
       await page.waitForTimeout(1500)
       await expect(row).toBeVisible()
 
@@ -206,6 +208,7 @@ test.describe('Live updates', () => {
     while (Date.now() < end) {
       await expect(toggle(page)).toHaveAttribute('data-mode', 'live', { timeout: 500 })
       await expect(page.locator('.heartbeat-dot')).toHaveCSS('background-color', /rgb\(/)
+      // Sampling across real time (28s, past two server heartbeats) is the test: it must never leave live.
       await page.waitForTimeout(1000)
     }
     await expect(page.locator('.heartbeat')).not.toHaveClass(/degraded/)
@@ -216,9 +219,10 @@ test.describe('Live updates', () => {
     page.on('request', (r) => { const p = new URL(r.url()).pathname; if (p.startsWith(RPC)) rpcs.push(p.split('/').pop()!) })
     await page.goto('/#/jobs')
     await expect(toggle(page)).toHaveAttribute('data-mode', 'live', { timeout: 10_000 })
-    await page.waitForTimeout(500)
+    // Settle: the first read and the stream's own open land together; count after them.
+    await expect.poll(() => rpcs.filter((r) => r === 'ListJobs').length).toBeGreaterThanOrEqual(1)
     const before = rpcs.filter((r) => r === 'ListJobs').length
-    // A heartbeat lands every 10s; wait across one. No job events: no ListJobs.
+    // A heartbeat lands every 10s; wait across one. No job events: no ListJobs. A negative, so a duration (> 10s).
     await page.waitForTimeout(11_000)
     expect(rpcs.filter((r) => r === 'ListJobs').length).toBe(before)
   })
@@ -240,7 +244,8 @@ test.describe('Live updates', () => {
         await rpc(page, 'PauseJob', { id })
         await rpc(page, 'ResumeJob', { id })
       }
-      await page.waitForTimeout(2500) // < the 5s poll: events alone must add nothing
+      // A negative: shorter than the 5s poll, so only events could have caused a refresh, and they must add nothing.
+      await page.waitForTimeout(2500)
       expect(lists).toBe(afterPoll)
     } finally {
       await page.request.post(`${RPC}/ResumeJob`, { data: { id } })

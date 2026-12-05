@@ -54,13 +54,13 @@
   <PageHeader title="Scheduled">
     {#snippet status()}
       {#if page.refreshFailed}
-        <StaleChip testid="scheduled-stale" since={page.lastUpdated} onReload={() => void page.reload()} />
+        <StaleChip testid="scheduled-stale" since={page.lastUpdated} onReload={() => page.reload()} />
       {/if}
     {/snippet}
   </PageHeader>
 
   {#if failedFirstLoad}
-    <LoadFailure raw={page.error ?? ''} noun={SCHEDULES} onReload={() => void page.reload()} />
+    <LoadFailure raw={page.error ?? ''} noun={SCHEDULES} onReload={() => page.reload()} />
   {:else}
     <!-- No filters over nothing: with no schedules at all (and no filter set) there is nothing to narrow. -->
     {#if !page.hasData || page.all.length > 0 || page.filtered}
@@ -133,6 +133,8 @@
 <style>
   .scheduled-page {
     display: grid;
+    /* One explicit column: a wide child (a table, the timeline) scrolls inside itself instead of stretching the page. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-4);
     min-width: 0;
   }

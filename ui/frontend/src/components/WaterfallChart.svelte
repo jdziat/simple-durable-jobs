@@ -6,7 +6,7 @@
   import { clampIndex, treeAction } from '../lib/waterfall/keys'
   import {
     AXIS_HEIGHT, buildRows, computeDomain, connectorStarts, filterRows, formatDuration, jobDurationMs,
-    layoutFor, makeScale, SCALE_NOTE, summarize, summaryText, ticks as makeTicks, tickLabel, type Row,
+    layoutFor, makeScale, SCALE_NOTE, SCALE_NOTE_COMPACT, summarize, summaryText, ticks as makeTicks, tickLabel, type Row,
   } from '../lib/waterfall/geometry'
   import WaterfallAxis from './waterfall/WaterfallAxis.svelte'
   import WaterfallDetail from './waterfall/WaterfallDetail.svelte'
@@ -112,7 +112,7 @@
   function rowLabel(row: Row<Job, FanOut>): string {
     if (row.kind === 'fanout') {
       const fo = row.fanOut
-      return `Fan-out ${fo.strategy || ''}, ${fo.status}, ${fo.completedCount} of ${fo.totalCount} completed${fo.failedCount > 0 ? `, ${fo.failedCount} failed` : ''}`.replace(/\s+,/, ',')
+      return `Fan-out ${fo.strategy || ''}, ${row.status}, ${fo.completedCount} of ${fo.totalCount} completed${fo.failedCount > 0 ? `, ${fo.failedCount} failed` : ''}`.replace(/\s+,/, ',')
     }
     const dur = jobDurationMs(row.job, now)
     const what = row.kind === 'root' ? 'Workflow root' : 'Job'
@@ -201,7 +201,7 @@
     })
   })
 
-  const selection = $derived(selected ? (selected.kind === 'fanout' ? { kind: 'fanout' as const, fanOut: selected.fanOut } : { kind: 'job' as const, job: selected.job }) : null)
+  const selection = $derived(selected ? (selected.kind === 'fanout' ? { kind: 'fanout' as const, fanOut: selected.fanOut, status: selected.status } : { kind: 'job' as const, job: selected.job }) : null)
   const axisLabel = $derived(`Time axis, ${tickLabel(domain.start, 1000)} to ${tickLabel(domain.end, 1000)}${domain.focused ? '. Scale: finished jobs only; running jobs are cut short with a break' : ''}`)
 </script>
 
@@ -219,9 +219,13 @@
         {/if}
         {#if summary.totalMs !== null}
           <span class="stat-sep">|</span>
-          <span class="stat">{formatDuration(summary.totalMs)}</span>
+          <span class="stat stat-total-inline">{formatDuration(summary.totalMs)}</span>
         {/if}
       </div>
+      <!-- On a phone the total sits on the title's row (the counts fill the line under it). -->
+      {#if summary.totalMs !== null}
+        <span class="stat stat-total-title" aria-hidden="true">{formatDuration(summary.totalMs)}</span>
+      {/if}
       <!-- The chart as a sentence, for assistive tech. -->
       <p id={`${titleId}-summary`} class="visually-hidden">{summaryText(summary)}</p>
     </div>
@@ -248,7 +252,12 @@
 
   <!-- Plain words, shown whenever the axis is not the whole story. At every width. -->
   {#if domain.focused}
-    <p class="scale-note" role="note"><BreakMark size={14} /> {SCALE_NOTE}</p>
+    {#if layout.compact}
+      <!-- One line on a phone (the Key explains the mark); the whole sentence stays in the tooltip and for assistive tech. -->
+      <p class="scale-note compact-note" role="note" title={SCALE_NOTE}><BreakMark size={14} /> <span aria-hidden="true">{SCALE_NOTE_COMPACT}</span><span class="visually-hidden">{SCALE_NOTE}</span></p>
+    {:else}
+      <p class="scale-note" role="note"><BreakMark size={14} /> {SCALE_NOTE}</p>
+    {/if}
   {/if}
 
   {#if width > 0}
@@ -347,6 +356,7 @@
   }
 
   .chart-header {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
@@ -395,8 +405,17 @@
     font-weight: var(--fw-head);
   }
 
+  /* A drawn hairline, not a glyph: a "|" is decoration, and as text it would have to meet text contrast. */
   .stat-sep {
-    color: var(--hairline-strong);
+    width: 1px;
+    height: 12px;
+    overflow: hidden;
+    background: var(--hairline-strong);
+    font-size: 0;
+  }
+
+  .stat-total-title {
+    display: none;
   }
 
   .stat-failed {
@@ -467,8 +486,24 @@
     cursor: pointer;
   }
 
-  .key[open] summary {
-    margin-bottom: var(--sp-2);
+  /* The Key opens over the chart (a popover), so opening it moves nothing and the closed chart stays short. */
+  /* Anchored to the Key button's own wrapper: it opens directly under the button, right-aligned with it (a
+     narrow card, so it stays inside the chart at 375 too), and never reaches back up over the title or the counts. */
+  .key {
+    position: relative;
+  }
+
+  .key[open] :global(.legend) {
+    position: absolute;
+    top: calc(100% + var(--sp-1));
+    right: 0;
+    z-index: 5;
+    width: 13.5rem;
+    padding: var(--sp-3);
+    border: var(--border-strong);
+    border-radius: var(--radius-input);
+    background: var(--bg-raised);
+    box-shadow: var(--shadow-2);
   }
 
   .gantt-scroll {
@@ -521,24 +556,62 @@
 
   @media (max-width: 767px) {
     .chart-header {
-      gap: var(--sp-2);
-      padding: var(--sp-3);
+      gap: var(--sp-1) var(--sp-2);
+      padding: var(--sp-2) var(--sp-3);
     }
 
     .header-left {
-      gap: var(--sp-1);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: baseline;
+      flex: 1 1 auto;
+      gap: var(--sp-1) var(--sp-2);
     }
 
-    /* Failed toggle and Key side by side: one row of controls. */
+    .header-left h2 {
+      grid-column: 1;
+    }
+
+    .stat-total-title {
+      display: inline-flex;
+      grid-column: 2;
+      grid-row: 1;
+      color: var(--fg-secondary);
+      font-family: var(--font-mono);
+      font-size: var(--fs-label);
+      font-feature-settings: var(--num);
+    }
+
+    .stat-total-inline {
+      display: none;
+    }
+
+    .summary-stats {
+      grid-column: 1 / -1;
+    }
+
+    /* Failed toggle and Key side by side: one row of controls, beside the title when there is room. */
     .header-right {
       display: flex;
-      flex-wrap: wrap;
+      flex: 0 0 auto;
+      flex-wrap: nowrap;
       align-items: flex-start;
       gap: var(--sp-2);
     }
 
+    /* A "|" between figures orphans at the end of a wrapped row; the gap already separates them. */
+    .stat-sep {
+      display: none;
+    }
+
     .scale-note {
       padding: var(--sp-2) var(--sp-3);
+    }
+
+    .compact-note {
+      align-items: center;
+      padding-block: var(--sp-1);
+      white-space: nowrap;
     }
 
     .failed-filter {

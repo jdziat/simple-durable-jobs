@@ -1,5 +1,6 @@
 <script lang="ts">
   import { activeChips } from '../../lib/jobsQuery'
+  import { activePreset } from './presets'
   import type { JobsPageController } from './jobsPage.svelte'
 
   let { page, narrow }: { page: JobsPageController; narrow: boolean } = $props()
@@ -14,9 +15,13 @@
   // While the Needs attention default is untouched, the status select and the notice are its one
   // control: no second status chip on a phone.
   let untouchedDefault = $derived(page.defaultNote === 'attention' && page.filter.status === 'attention')
+  let preset = $derived(activePreset(page.filter))
+  let shownByPreset = $derived(preset !== null && preset !== 'all')
   let chips = $derived(
     everyChip.filter((c) => {
       if (c.id === 'status' && untouchedDefault) return false
+      // The preset row already shows this exact filter pressed: a chip that repeats it is noise.
+      if (shownByPreset && (c.id === 'status' || (preset === 'stuck' && c.id === 'until'))) return false
       return narrow || c.id === 'until' || (c.id === 'since' && !PRESETS.includes(page.filter.since))
     }),
   )

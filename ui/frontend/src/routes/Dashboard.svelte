@@ -106,6 +106,8 @@
 <style>
   .dashboard {
     display: grid;
+    /* One explicit column: a wide child (a table, the timeline) scrolls inside itself instead of stretching the page. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-6);
     min-width: 0;
   }

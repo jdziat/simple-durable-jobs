@@ -15,9 +15,17 @@ async function open(page: Page, hash = '/#/jobs?all=1') {
   await expect(page.locator('.skeleton-row')).toHaveCount(0)
 }
 
+/** Opens "More filters" (tenant, type, metadata, time range) on a wide screen; it opens itself when one of them is active. */
+async function openMore(page: Page) {
+  const button = page.getByRole('button', { name: /^More filters/ })
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click()
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+}
+
 async function expectAllBadges(page: Page, pattern: RegExp) {
+  // Rows arrive after the filter is applied: wait for them (a state), then check every one.
+  await expect.poll(() => badges(page).count()).toBeGreaterThan(0)
   const n = await badges(page).count()
-  expect(n).toBeGreaterThan(0)
   for (let i = 0; i < n; i++) await expect(badges(page).nth(i)).toHaveText(pattern)
 }
 
@@ -103,7 +111,11 @@ test.describe('Jobs: status semantics', () => {
   test('Failed, Dead-lettered and Needs attention are separate options', async ({ page }) => {
     await open(page)
     const labels = await select(page).locator('option').allTextContents()
-    expect(labels).toEqual(expect.arrayContaining(['Needs attention (failed + dead-lettered)', 'Failed (incl. dead-lettered)', 'Dead-lettered']))
+    expect(labels).toEqual(expect.arrayContaining(['Needs attention', 'Failed', 'Dead-lettered']))
+    // I6: the select shows short words (long ones were cut off at 1280); the explanation is each option's tooltip.
+    const titles = await select(page).locator('option').evaluateAll((os) => Object.fromEntries(os.map((o) => [o.textContent, o.getAttribute('title')])))
+    expect(titles['Failed']).toMatch(/dead-lettered/)
+    expect(titles['Needs attention']).toMatch(/dead-lettered/)
   })
 
   test('Needs attention lists failed and dead-lettered together and its link is the shell default', async ({ page }) => {
@@ -131,6 +143,7 @@ test.describe('Jobs: status semantics', () => {
 test.describe('Jobs: time range and metadata', () => {
   test('a range preset is sent as since, written to the URL and shown as a chip', async ({ page }) => {
     await open(page)
+    await openMore(page)
     const request = page.waitForRequest((r) => r.url().endsWith('/ListJobs') && /"since"/.test(r.postData() ?? ''))
     await page.getByRole('button', { name: 'Last 24h', exact: true }).click()
     const body = JSON.parse((await request).postData() ?? '{}')
@@ -142,6 +155,7 @@ test.describe('Jobs: time range and metadata', () => {
 
   test('a custom window with nothing in it shows the filtered empty state, and Clear recovers', async ({ page }) => {
     await open(page)
+    await openMore(page)
     await page.getByRole('button', { name: 'Custom' }).click()
     await page.getByLabel('From (created at or after)').fill('2099-01-01T00:00')
     await expect(page).toHaveURL(/since=2099/)
@@ -153,6 +167,7 @@ test.describe('Jobs: time range and metadata', () => {
 
   test('metadata key:value filters, is sent as meta_contains, and bad input is called out', async ({ page }) => {
     await open(page)
+    await openMore(page)
     const total = await rows(page).count()
     const request = page.waitForRequest((r) => r.url().endsWith('/ListJobs') && /metaContains/.test(r.postData() ?? ''))
     await page.getByLabel('Filter by metadata, key:value').fill('team:payments')
@@ -383,7 +398,9 @@ test.describe('Jobs: saved views', () => {
     // every row that IS there must be pending, and an empty set shows the filtered empty state.
     await expect(rows(page).first().or(page.getByText('No jobs match these filters'))).toBeVisible()
     for (const text of await badges(page).allTextContents()) expect(text).toBe('pending')
-    await expect(page.getByRole('button', { name: 'Remove filter older than 10m' })).toBeVisible()
+    // I6: the pressed preset IS this filter, so no chip repeats it (a chip is for what no control already shows).
+    await expect(presets.getByRole('button', { name: /^Stuck pending/ })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: 'Remove filter older than 10m' })).toHaveCount(0)
 
     await page.getByRole('button', { name: /^Views/ }).click()
     const panel = page.getByRole('group', { name: 'Saved views' })
@@ -430,6 +447,7 @@ test.describe('Jobs: saved views', () => {
 test.describe('Jobs: accessible names and states', () => {
   test('every filter control has a name; the table is named; rows and checkboxes carry type + short id', async ({ page }) => {
     await open(page)
+    await openMore(page)
     for (const name of ['Search jobs', 'Filter by status', 'Filter by queue', 'Filter by tenant', 'Filter by job type', 'Filter by metadata, key:value']) {
       await expect(page.getByLabel(name)).toBeVisible()
     }
@@ -605,9 +623,11 @@ test.describe('Jobs: gate fixes', () => {
   test('explanatory sentences are tooltips, not permanent text (D8)', async ({ page }) => {
     await open(page, '/#/jobs?status=failed')
     await expect(page.getByText(/Failed jobs include dead-lettered/)).toHaveCount(0)
-    await expect(page.getByLabel('About sorting and age colours')).toHaveAttribute('title', /sort the full result set/)
+    // I6: the sentence moved to the Age column header (no stranded "i" button); the table caption still says it for assistive tech.
+    await expect(page.getByLabel('About sorting and age colours')).toHaveCount(0)
+    await expect(page.locator('.jobs-table caption')).toContainText('sort the full result set')
     const labels = await select(page).locator('option').allTextContents()
-    expect(labels).toContain('Failed (incl. dead-lettered)')
+    expect(labels).toContain('Failed')
   })
 
   test('keyboard focus rings the whole row, not just the link (D9)', async ({ page }) => {
@@ -623,6 +643,10 @@ test.describe('Jobs: gate fixes', () => {
 
   test('the segmented control, Views and Clear share the control language, and focus shows (D11)', async ({ page }) => {
     await open(page)
+    await openMore(page)
+    // Clear filters exists only while something is filtered.
+    await expect(page.getByRole('button', { name: 'Clear filters', exact: true })).toHaveCount(0)
+    await page.getByLabel('Filter by queue').fill('default')
     await expect(page.getByRole('button', { name: 'Clear filters', exact: true })).toBeVisible()
     await expect(page.getByLabel('Filter by metadata, key:value')).toHaveAttribute('placeholder', 'key:value (e.g. team:payments)')
     const search = page.getByLabel('Search jobs')
@@ -681,6 +705,8 @@ test.describe('Jobs: bulk bar (D1-D4, D12)', () => {
       await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme)
       await rows(page).first().locator('input[type="checkbox"]').check()
       const del = page.locator('.bulk-delete')
+      // Measure the settled paint: the button's fill transitions in when the bar opens.
+      await expect.poll(() => del.evaluate((el) => el.getAnimations().length)).toBe(0)
       const bg = await del.evaluate((el) => getComputedStyle(el).backgroundColor)
       expect(bg).not.toBe('rgba(0, 0, 0, 0)')
       expect(await contrast(del)).toBeGreaterThanOrEqual(4.5)
@@ -725,7 +751,8 @@ test.describe('Jobs: bulk bar (D1-D4, D12)', () => {
 
   test('card controls, checkboxes and chip dismiss are 44px targets at 375 (D4)', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
-    await open(page, '/#/jobs?status=pending&until=10m')
+    // (a queue filter, so a chip shows: the pressed Stuck pending preset would hide its own status and age chips)
+    await open(page, '/#/jobs?status=pending&until=10m&queue=default')
     const card = page.locator('.jobs-cards .card').first()
     for (const target of [card.locator('.btn-pause'), card.locator('.overflow-trigger'), card.locator('label.hit'), page.getByRole('button', { name: /^Remove filter/ }).first()]) {
       const b = (await target.boundingBox())!
@@ -1039,7 +1066,9 @@ test.describe('Jobs: the delete confirm (D1, D11, one-way door)', () => {
       await expect(confirm).toBeEnabled()
       // The fill transitions over ~90ms; measure the settled colour, not a frame of it.
       await expect(confirm).not.toHaveCSS('background-color', off.bg)
-      await page.waitForTimeout(250)
+      // The assertion above can see a frame mid-transition: poll until the button has no running transition, then read
+      // the settled colour (a state the page exposes, not a duration).
+      await expect.poll(() => confirm.evaluate((el) => el.getAnimations().length)).toBe(0)
       const on = await confirm.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, op: getComputedStyle(el).opacity }))
       expect(on.bg).not.toBe(off.bg)
       expect(on.op).toBe('1')
@@ -1145,14 +1174,13 @@ test.describe('Jobs: final round (title rule, wording, single control, 375 paddi
     await expect(page.getByTestId('all-crumb')).toBeVisible()
   })
 
-  test('the info popover states the age rule once (rule 4)', async ({ page }) => {
+  test('the age rule is stated once, in the Age column header tooltip (rule 4)', async ({ page }) => {
     await open(page, '/#/jobs?all=1')
-    await page.getByLabel('About sorting and age colours').click()
-    const pop = page.getByTestId('info-pop')
-    await expect(pop).toContainText('sort the full result set')
-    await expect(pop).toContainText('Running for over 30 minutes: may be stuck')
-    await expect(pop).toContainText('Pending for over 2 minutes is amber')
-    await page.screenshot({ path: test.info().outputPath('info-popover.png') })
+    // I6: the popover and its stranded "i" button are gone; the one statement is the header's tooltip.
+    await expect(page.getByTestId('info-pop')).toHaveCount(0)
+    const title = await page.getByRole('columnheader', { name: /^Age/ }).getAttribute('title')
+    expect(title).toContain('Running for over 30 minutes: may be stuck')
+    expect(title).toContain('Pending for over 2 minutes is amber')
   })
 
   test('at 375 the opt-in is a 44px target and the end of a 60-row list clears the bar (rule 8)', async ({ page }) => {

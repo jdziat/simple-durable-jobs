@@ -171,7 +171,7 @@
   .crumbs li {
     display: inline-flex;
     align-items: center;
-    min-height: var(--icon-sm);
+    min-height: 24px;
     min-width: 0;
   }
 
@@ -182,6 +182,9 @@
   }
 
   .crumbs a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
     color: var(--accent);
     text-decoration: none;
   }

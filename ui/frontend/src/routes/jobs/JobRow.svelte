@@ -173,6 +173,9 @@
 
   .job-link {
     min-width: 0;
+    /* A 24px-tall pointer target (WCAG 2.5.8), centred on the text. */
+    min-height: 24px;
+    line-height: 24px;
     overflow: hidden;
     color: var(--fg-primary);
     font-weight: var(--fw-label);

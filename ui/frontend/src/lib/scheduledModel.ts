@@ -1,5 +1,7 @@
 // Scheduled page rules that do not need the DOM. Pure: no Svelte, no clock (callers pass `now`).
 
+import { emptyFilter, jobsHash } from './jobsQuery'
+
 export type Health = 'ok' | 'overdue' | 'never'
 
 type Stamp = { toDate?: () => Date }
@@ -113,9 +115,23 @@ export function nextRunLabel(row: Pick<ScheduleRow, 'health' | 'nextRun' | 'expe
   return `${countdownText(row.nextRun, now)} · ${absolute(row.nextRun)}`
 }
 
-/** "4m59s ago" for a recorded last fire, "—" when it has not fired. */
+/** "4m59s ago" for a recorded last fire, "never run" when it has not fired (a dash would read as missing data). */
 export function lastRunText(lastRun: number | null, now: number): string {
-  return lastRun === null ? '—' : `${span(now - lastRun)} ago`
+  return lastRun === null ? 'never run' : `${span(now - lastRun)} ago`
+}
+
+/** The Last run column is only worth its width when the API has a last run for at least one schedule. */
+export function hasAnyLastRun(rows: readonly Pick<ScheduleRow, 'lastRun'>[]): boolean {
+  return rows.some((r) => r.lastRun !== null)
+}
+
+/**
+ * The Jobs list for what a schedule enqueued. A schedule's name IS the job type it enqueues (Queue.Schedule
+ * registers the handler by that name and every fire enqueues a job of that type), and the queue is the
+ * schedule's own, so type + queue is exact, with no guess in it.
+ */
+export function scheduleJobsHref(row: Pick<ScheduleRow, 'name' | 'queue'>): string {
+  return jobsHash({ ...emptyFilter(), type: row.name, queue: row.queue, all: true })
 }
 
 /**

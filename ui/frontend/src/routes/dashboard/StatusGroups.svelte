@@ -99,6 +99,7 @@
   /* Zeros step back so a real count is the thing the eye finds. */
   .stat-cell.quiet .stat-value {
     color: var(--fg-secondary);
+    font-size: var(--fs-label);
     font-weight: var(--fw-body);
   }
 

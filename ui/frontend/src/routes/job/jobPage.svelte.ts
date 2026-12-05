@@ -200,6 +200,7 @@ export function createJobPage(id: string, navigate: (path: string) => void, back
     get workflow() { return res.data?.workflow ?? null },
     get status() { const j = job(); return j ? displayStatus(j) : '' },
     get actions() { const j = job(); return j ? jobActions(j) : [] },
+    get similarCount() { return res.data?.similarCount ?? null },
     get relations() {
       const j = job()
       const wf = res.data?.workflow ?? null

@@ -1,15 +1,29 @@
 <script lang="ts">
-  import { absolute } from '../time'
+  import { absolute, clockHm } from '../time'
 
   // "Stale" is a state of the page, not of one request: the last refresh failed, so what is on screen
   // is the last good read. It lives in the header's reserved slot (PageHeader `status`), so it moves nothing.
-  let { testid, since, onReload }: { testid: string; since: number; onReload: () => void } = $props()
+  let { testid, since, onReload }: { testid: string; since: number; onReload: () => unknown } = $props()
+
+  // Disabled and "Reloading…" until the read settles, so a second click cannot start a second read.
+  let busy = $state(false)
+  async function reload() {
+    if (busy) return
+    busy = true
+    try {
+      await onReload()
+    } finally {
+      busy = false
+    }
+  }
 </script>
 
 <span class="stale-chip" role="status" data-testid={testid}>
   <strong>Stale</strong>
-  <span class="when">last good read {absolute(new Date(since))}</span>
-  <button type="button" class="stale-retry" onclick={onReload}>Reload</button>
+  <!-- The time of the last good read stays at every width: seconds and zone when there is room, HH:MM on a phone. -->
+  <span class="when when-long">last good read {absolute(new Date(since))}</span>
+  <span class="when when-short">last good {clockHm(new Date(since))}</span>
+  <button type="button" class="stale-retry" disabled={busy} aria-busy={busy} onclick={() => void reload()}>{busy ? 'Reloading…' : 'Reload'}</button>
 </span>
 
 <style>
@@ -47,7 +61,12 @@
     cursor: pointer;
   }
 
-  .stale-retry:hover {
+  .stale-retry:disabled {
+    cursor: progress;
+    opacity: var(--opacity-disabled);
+  }
+
+  .stale-retry:hover:not(:disabled) {
     background: var(--bg-sunken);
   }
 
@@ -56,9 +75,17 @@
     outline-offset: -2px;
   }
 
+  .when-short {
+    display: none;
+  }
+
   @media (max-width: 767px) {
-    .when {
+    .when-long {
       display: none;
+    }
+
+    .when-short {
+      display: inline;
     }
   }
 </style>

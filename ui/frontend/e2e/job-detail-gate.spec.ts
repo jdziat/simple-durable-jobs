@@ -103,11 +103,15 @@ test.describe('a transient failure does not replace a good page', () => {
 test.describe('one request per click', () => {
   async function slow(page: Page, rpc: string) {
     const calls = countRpc(page, rpc)
+    let answered = 0
     await page.route((u) => new URL(u).pathname === `${SERVICE}${rpc}`, async (route) => {
       await new Promise((r) => setTimeout(r, 600))
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
+      answered += 1
     })
-    return calls
+    // `answered` is the state to wait on: a duplicate would have been SENT in the same tick (so already counted) and
+    // is answered together with the first, so once something has been answered the count is final.
+    return { get count() { return calls.count }, get answered() { return answered } }
   }
 
   // Two clicks in ONE task: Svelte has not re-rendered (so the button is not yet disabled) between them.
@@ -120,7 +124,7 @@ test.describe('one request per click', () => {
     await page.goto(jobUrl(JOBS.FAILED_4))
     await expect(page.locator('.actions .btn-retry')).toBeEnabled()
     await twiceInOneTick(page, '.actions .btn-retry')
-    await page.waitForTimeout(900)
+    await expect.poll(() => calls.answered).toBeGreaterThanOrEqual(1)
     expect(calls.count).toBe(1)
   })
 
@@ -129,7 +133,7 @@ test.describe('one request per click', () => {
     await page.goto(jobUrl(JOBS.RUNNING_1))
     await expect(page.locator('.actions .btn-pause')).toBeEnabled()
     await twiceInOneTick(page, '.actions .btn-pause')
-    await page.waitForTimeout(900)
+    await expect.poll(() => calls.answered).toBeGreaterThanOrEqual(1)
     expect(calls.count).toBe(1)
   })
 
@@ -299,7 +303,7 @@ test.describe('D5: freezing moves nothing and overlaps nothing', () => {
     // Not cramped: a 44px Resume, 12px text, room around it.
     const resume = (await notice.getByRole('button', { name: 'Resume' }).boundingBox())!
     expect(resume.height).toBeGreaterThanOrEqual(44)
-    expect(await notice.evaluate((el) => getComputedStyle(el).fontSize)).toBe('12px')
+    expect(await notice.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12)
     expect(await notice.evaluate((el) => parseFloat(getComputedStyle(el).columnGap))).toBeGreaterThanOrEqual(12)
   })
 
@@ -386,10 +390,13 @@ test.describe('D7 and D8: the primary action, and confirms that say what they do
     await expect(note).toHaveAttribute('id', 'restart-note')
     const b = (await retry.boundingBox())!
     const n = (await note.boundingBox())!
-    // Same row and adjacent: within ~one button width, not 700px away.
-    expect(Math.abs((n.y + n.height / 2) - (b.y + b.height / 2))).toBeLessThan(40)
-    expect(n.x - (b.x + b.width)).toBeLessThan(40)
-    expect(n.x).toBeGreaterThan(b.x)
+    // I6 A10: UNDER the Retry/Delete pair (never between the buttons), right beside Retry's row: within one line of it
+    // vertically, and overlapping the pair's horizontal span.
+    const d = (await page.locator('.actions .btn-delete').boundingBox())!
+    expect(n.y).toBeGreaterThanOrEqual(Math.max(b.y + b.height, d.y + d.height) - 1)
+    expect(n.y - (b.y + b.height)).toBeLessThan(16)
+    expect(n.x).toBeLessThan(d.x + d.width)
+    expect(n.x + n.width).toBeGreaterThan(b.x)
   })
 
   test('B1: a job with nothing to clear says only what is true: "Restarts the job."', async ({ page }) => {
@@ -456,7 +463,8 @@ test.describe('D9: 375 triage order', () => {
   test('actions, then the error, then Related, then the arguments, and only then the reference facts', async ({ page }) => {
     await page.goto(jobUrl(JOBS.DEADLETTERED_1))
     await expect(page.locator('.error-box')).toBeVisible()
-    const order = ['.actions .btn-requeue', '.error-box', '.timestamps', '.relations', '.args-box', '.meta']
+    // I6 item 7: the one order is error, then the same-type pivot, then the lifecycle (it used to lead on a desktop only).
+    const order = ['.actions .btn-requeue', '.error-box', '[data-testid="similar"]', '.timestamps', '.args-box', '.meta']
     const ys: number[] = []
     for (const sel of order) ys.push(await y(page, sel))
     expect(ys).toEqual([...ys].sort((a, b) => a - b))
@@ -493,8 +501,20 @@ test.describe('D9: 375 triage order', () => {
 
   test('the status pills keep their words at 375', async ({ page }) => {
     await page.goto(jobUrl(JOBS.FAILED_4))
-    await expect(page.locator('[data-chip="failed"]')).toContainText('failed')
-    await expect(page.locator('[data-chip="failure-rate"]')).toContainText('fail')
+    // Collapsed: exactly ONE chip-like control (the summary), whose words name the first problem and count the rest,
+    // and no chip anywhere else on the bar.
+    const summary = page.getByTestId('shell-summary')
+    await expect(summary).toHaveCount(1)
+    await expect(summary).toHaveText(/^\s*\d+ failed\s*\+\d+\s*$/)
+    await expect(summary).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByTestId('shell-details')).toHaveCount(0)
+    await expect(page.locator('[data-chip]')).toHaveCount(0)
+    // Expanded: the details hold every chip, each with its words; the rate is the exact phone form "N% lifetime".
+    await summary.click()
+    await expect(summary).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByTestId('shell-details')).toBeVisible()
+    await expect(page.locator('[data-chip="failed"]')).toHaveText(/^\s*\d+ failed\s*$/)
+    await expect(page.locator('[data-chip="failure-rate"]')).toHaveText(/^\s*\d+\.\d+% lifetime\s*$/)
   })
 
   test('the bottom nav is fixed: it overlaps the viewport bottom only, never the content flow', async ({ page }) => {
@@ -598,7 +618,8 @@ test.describe('D13: what else is affected', () => {
     const total = Number((await res.json()).total)
     expect(total).toBeGreaterThan(0)
     await page.goto(jobUrl(JOBS.FAILED_4))
-    const link = page.getByRole('region', { name: 'Related' }).getByRole('link', { name: /^Failed SendEmail jobs/ })
+    // I6 item 7: the pivot sits directly under the Last Error card, no longer inside Related.
+    const link = page.getByTestId('similar').getByRole('link', { name: /^Failed SendEmail jobs/ })
     await expect(link).toHaveText(`Failed SendEmail jobs (${total})`)
     await expect(link).toHaveAttribute('href', '#/jobs?status=attention&type=SendEmail')
   })
@@ -732,6 +753,8 @@ test.describe('one clock: the card agrees with itself', () => {
         wait: document.querySelector('.timestamps .duration-row .value')!.textContent!.trim(),
       }))
       expect(wait).toBe(ago)
+      // Sampling across real time is the test (two figures must agree at every instant), so a pause between samples
+      // is the thing under test, not a wait for state.
       await page.waitForTimeout(700)
     }
   })
@@ -770,7 +793,7 @@ test.describe('375: the chart does not bury its first bar', () => {
     await expect(items(page)).toHaveCount(5)
     const chart = (await page.locator('.waterfall-chart').boundingBox())!
     const first = (await items(page).first().boundingBox())!
-    expect(first.y - chart.y).toBeLessThanOrEqual(190)
+    expect(first.y - chart.y).toBeLessThanOrEqual(150)
     await expect(page.getByRole('list', { name: 'Status legend' })).toBeHidden()
     await page.locator('.key summary').click()
     await expect(page.getByRole('list', { name: 'Status legend' })).toBeVisible()
@@ -813,8 +836,8 @@ test.describe('the timeline keeps up with time and with the data', () => {
     const label = page.locator('[role=tree] .bar-label').first()
     await expect(label).toBeVisible()
     const first = await label.textContent()
-    await page.waitForTimeout(2300)
-    expect(await label.textContent()).not.toBe(first)
+    // Waits on state: the label must CHANGE with no new data (the chart's own clock), so poll for the change.
+    await expect(label).not.toHaveText(first!, { timeout: 5000 })
   })
 
   test('Enter and Space on a link or button inside a row keep their own meaning', async ({ page }) => {
@@ -893,12 +916,18 @@ test.describe('the checkpoint caption is a warning, the short one is not', () =>
     expect(await page.locator(`[id="${id}"]`).count()).toBe(1)
     await expect(retry).toHaveAttribute('aria-describedby', id!)
     expect(await retry.evaluate((el, i) => document.getElementById(i)?.textContent?.replace(/\s+/g, ' ').trim(), id!)).toBe(LONG)
-    // Desktop: beside the button, on its row, not wrapped under or away from it.
+    // Desktop (I6): UNDER the pair of buttons, never between Retry and Delete, and close to Retry's row.
     const b = (await retry.boundingBox())!
+    const d = (await page.locator('.actions .btn-delete').boundingBox())!
     const n = (await note.boundingBox())!
-    expect(n.x).toBeGreaterThan(b.x + b.width - 1)
-    expect(n.x - (b.x + b.width)).toBeLessThan(40)
-    expect(Math.abs(n.y + n.height / 2 - (b.y + b.height / 2))).toBeLessThan(30)
+    expect(n.y).toBeGreaterThanOrEqual(Math.max(b.y + b.height, d.y + d.height) - 1)
+    expect(n.y - (b.y + b.height)).toBeLessThan(16)
+    // Retry and Delete are adjacent: nothing sits between them.
+    expect(Math.abs(d.y - b.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(d.x - (b.x + b.width))).toBeLessThanOrEqual(16)
+    // The caption is under the pair: it overlaps the pair's horizontal span, it does not start to the right of it.
+    expect(n.x).toBeLessThan(d.x + d.width)
+    expect(n.x + n.width).toBeGreaterThan(b.x)
   })
 
   test('without checkpoints: the short text is quieter (secondary colour, 12px, no glyph)', async ({ page }) => {

@@ -2,7 +2,7 @@
   import { deltaFlash } from '../../lib/actions/deltaFlash'
   import Sparkline from '../../lib/components/Sparkline.svelte'
   import { queueBacklog, topQueues } from '../../lib/dashboardModel'
-  import { OPEN_WORK_NOTE } from '../../lib/queuesModel'
+  import { OPEN_WORK_NOTE, openWorkParts } from '../../lib/queuesModel'
   import { queueJobsHref } from '../../lib/queuesModel'
   import { shouldOpenRow } from '../jobs/rowClick'
   import type { DashboardPage } from './dashboardPage.svelte'
@@ -36,7 +36,7 @@
         {#each queues as queue (queue.name)}
           <tr class="clickable" onclick={(event) => open(event, queue.name)}>
             <td class="queue-name"><a href={queueJobsHref(queue.name)}>{queue.name}</a></td>
-            <td class="num" use:deltaFlash={queueBacklog(queue)}>{queueBacklog(queue).toLocaleString('en-US')}</td>
+            <td class="num" title={openWorkParts(queue)} use:deltaFlash={queueBacklog(queue)}>{queueBacklog(queue).toLocaleString('en-US')}</td>
             <td class="num failed-cell" class:has-failures={queue.failed > 0} use:deltaFlash={queue.failed}>{queue.failed.toLocaleString('en-US')}</td>
             <td class="spark-cell spark-col" use:deltaFlash={page.sparklines[queue.name]?.join(',') ?? ''}>
               <Sparkline data={page.sparklines[queue.name] ?? []} color="var(--fg-secondary)" label={`${queue.name} throughput`} />
@@ -89,6 +89,7 @@
   }
 
   .table-wrap {
+    position: relative; /* containing block for the visually-hidden labels inside */
     overflow-x: auto;
     border: var(--border);
     border-radius: var(--radius-panel);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { deriveStatusStrip, failureRateTitle, FAILURE_RATE_NOTE, formatAge, isStale, staleChipText, POLL_INTERVAL_MS, STALE_AFTER_MS, type StatusHealth } from './statusStrip'
+import { FAIL_RATE_DANGER_PCT, FAIL_RATE_WARN_PCT, failRateLevel, failureRatePct, deriveStatusStrip, failureRateTitle, FAILURE_RATE_NOTE, formatAge, isStale, staleChipText, POLL_INTERVAL_MS, STALE_AFTER_MS, type StatusHealth } from './statusStrip'
 import { AGE_DANGER_AFTER_SEC, AGE_WARN_AFTER_SEC, ageHeatLevel } from './ageHeat'
 import type { StatsSnapshot } from './stores/stats.svelte'
 
@@ -29,7 +29,7 @@ describe('deriveStatusStrip', () => {
     const strip = deriveStatusStrip(snap({ totalFailed: 7, totalCompleted: 93 }), NOW, FRESH)
     expect(strip.state).toBe('attention')
     const failed = strip.chips.find(c => c.id === 'failed')
-    expect(failed).toMatchObject({ href: '#/jobs?status=failed', label: '7 failed', short: '7 failed', tone: 'danger', stale: false })
+    expect(failed).toMatchObject({ href: '#/jobs?status=failed', label: '7 failed', short: '7 failed', tone: 'danger' })
     expect(failed?.name).toContain('7 failed jobs')
   })
 
@@ -40,14 +40,14 @@ describe('deriveStatusStrip', () => {
   test('failure rate only appears with failures and its title says what it measures', () => {
     expect(deriveStatusStrip(snap({ totalCompleted: 50 }), NOW, FRESH).chips).toHaveLength(0)
     const rate = deriveStatusStrip(snap({ totalFailed: 7, totalCompleted: 93 }), NOW, FRESH).chips.find(c => c.id === 'failure-rate')
-    expect(rate?.label).toBe('7.00% fleet fail rate · lifetime')
-    expect(rate?.short).toBe('7.00% fail rate')
+    expect(rate?.label).toBe('7.00% lifetime fail rate')
+    expect(rate?.short).toBe('7.00% lifetime')
     expect(rate?.title).toBe('Lifetime failed / total: 7 of 100 finished jobs (completed + failed + cancelled)')
   })
 
   test('failure rate counts cancelled as finished and uses one decimal at 10%+', () => {
     const rate = deriveStatusStrip(snap({ totalFailed: 20, totalCompleted: 60, totalCancelled: 20 }), NOW, FRESH).chips.find(c => c.id === 'failure-rate')
-    expect(rate?.short).toBe('20.0% fail rate')
+    expect(rate?.short).toBe('20.0% lifetime')
   })
 
   test('oldest pending severity is exactly ageHeatLevel: neutral, amber, red', () => {
@@ -142,7 +142,6 @@ describe('stale data is never presented as current', () => {
     expect(strip.state).toBe('stale')
     expect(ids(strip)).toEqual(['failed', 'failure-rate'])
     for (const chip of strip.chips) {
-      expect(chip.stale).toBe(true)
       expect(chip.name).toContain('stale')
     }
   })
@@ -152,9 +151,18 @@ describe('stale data is never presented as current', () => {
     expect(strip.state).toBe('stale')
   })
 
+  test('no chip carries a `stale` flag: stale is the strip state and the chip name says so (the flag was set and never read)', () => {
+    // A snapshot that raises EVERY chip, so no chip id escapes the check.
+    const everything = snap({ activeWorkers: 0, totalPending: 4, totalFailed: 3, totalCompleted: 7, oldestPendingAt: NOW - 600_000 })
+    for (const health of [FRESH, { error: true, lastUpdated: NOW - 2000 }]) {
+      const strip = deriveStatusStrip(everything, NOW, health)
+      expect(ids(strip)).toEqual(['no-workers', 'failed', 'failure-rate', 'oldest-pending'])
+      for (const chip of strip.chips) expect(Object.keys(chip), chip.id).not.toContain('stale')
+    }
+  })
+
   test('fresh chips are not flagged stale', () => {
     const strip = deriveStatusStrip(snap({ totalFailed: 1 }), NOW, FRESH)
-    expect(strip.chips[0].stale).toBe(false)
     expect(strip.chips[0].name).not.toContain('stale')
   })
 
@@ -183,5 +191,55 @@ describe('the header chip while stale', () => {
   test('the failure-rate note says lifetime and names the denominator', () => {
     expect(FAILURE_RATE_NOTE).toContain('Lifetime')
     expect(FAILURE_RATE_NOTE).toContain('completed + failed + cancelled')
+  })
+})
+
+describe('failure-rate severity scales with the rate (FAIL_RATE_WARN_PCT = 1, FAIL_RATE_DANGER_PCT = 5)', () => {
+  test('the named thresholds are 1 and 5', () => {
+    expect(FAIL_RATE_WARN_PCT).toBe(1)
+    expect(FAIL_RATE_DANGER_PCT).toBe(5)
+  })
+
+  test('boundaries: 0.99 neutral, 1 amber, 4.99 amber, 5 red (compared as-is, never rounded first)', () => {
+    expect(failRateLevel(0)).toBe('neutral')
+    expect(failRateLevel(0.05)).toBe('neutral')
+    expect(failRateLevel(0.99)).toBe('neutral')
+    expect(failRateLevel(1)).toBe('warn')
+    expect(failRateLevel(4.99)).toBe('warn')
+    expect(failRateLevel(5)).toBe('danger')
+    expect(failRateLevel(36.8)).toBe('danger')
+    expect(failRateLevel(null)).toBe('neutral')
+  })
+
+  test('the header chip: hidden under 1%, amber from 1%, red from 5%; the failed COUNT chip is red whenever failed > 0', () => {
+    const at = (failed: number, completed: number) => deriveStatusStrip(snap({ totalFailed: failed, totalCompleted: completed }), NOW, FRESH)
+    const rate = (s: ReturnType<typeof at>) => s.chips.find((c) => c.id === 'failure-rate')
+    // 0.05% (1 of 2000): a count chip, no rate chip
+    expect(rate(at(1, 1999))).toBeUndefined()
+    expect(at(1, 1999).chips.find((c) => c.id === 'failed')?.tone).toBe('danger')
+    // 0.99% (99 of 10000): still hidden; 1% (1 of 100): amber; 4.99%: amber; 5%: red
+    expect(rate(at(99, 9901))).toBeUndefined()
+    expect(rate(at(1, 99))?.tone).toBe('warn')
+    expect(rate(at(499, 9501))?.tone).toBe('warn')
+    expect(rate(at(5, 95))?.tone).toBe('danger')
+    // the failed chip does not change colour with the rate
+    for (const [f, c] of [[1, 1999], [1, 99], [5, 95]]) expect(at(f, c).chips.find((x) => x.id === 'failed')?.tone).toBe('danger')
+  })
+})
+
+describe('one failure-rate formula: failed / (completed + failed + cancelled)', () => {
+  test('the fleet rate is the sum of the queues\' failures over the sum of their denominators', () => {
+    const qs = [
+      { failed: 7, completed: 7, cancelled: 1 },
+      { failed: 0, completed: 4, cancelled: 0 },
+      { failed: 2, completed: 40, cancelled: 3 },
+    ]
+    const sum = (k: 'failed' | 'completed' | 'cancelled') => qs.reduce((n, q) => n + q[k], 0)
+    const fleet = failureRatePct(sum('failed'), sum('completed'), sum('cancelled'))!
+    const denominators = qs.reduce((n, q) => n + q.failed + q.completed + q.cancelled, 0)
+    expect(fleet).toBeCloseTo((sum('failed') / denominators) * 100, 10)
+    // and it is NOT the mean of the per-queue rates (the usual way a fleet figure drifts from its parts)
+    const mean = qs.map((q) => failureRatePct(q.failed, q.completed, q.cancelled)!).reduce((a, b) => a + b, 0) / qs.length
+    expect(Math.abs(fleet - mean)).toBeGreaterThan(1)
   })
 })

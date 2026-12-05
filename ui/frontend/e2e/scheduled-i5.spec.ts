@@ -126,8 +126,9 @@ test.describe('Scheduled: health and last run', () => {
     await expect(digest).toContainText(/^\d+h\d+m ago$/)
     await expect(digest.locator('.time')).toHaveAttribute('title', /\d\d:\d\d:\d\d/)
     const cleanup = rows(page).filter({ hasText: 'cleanup' }).locator('td').nth(4)
-    await expect(cleanup).toHaveText('—')
-    await expect(cleanup.locator('.muted')).toHaveAttribute('title', 'Has not run yet')
+    // I6: a schedule that has not fired says "never run" (a dash reads as missing data), with its reason as a tooltip.
+    await expect(cleanup).toHaveText('never run')
+    await expect(cleanup.locator('.muted')).toHaveAttribute('title', 'This schedule has not fired yet')
   })
 
   test('the health filter shows what needs attention and is the URL', async ({ page }) => {
@@ -227,6 +228,8 @@ test.describe('Scheduled: states', () => {
     await page.getByTestId('live-toggle').click()
     await expect(page.getByTestId('frozen-notice')).toBeVisible()
     const reads = countRpc(page, 'ListScheduledJobs')
+    // A negative: the Scheduled list polls every 5s, so 6.5s is one full poll interval and then some: a frozen list must
+    // still not ask. A duration is the only thing to wait for.
     await page.waitForTimeout(6500)
     expect(reads.count).toBe(0)
   })

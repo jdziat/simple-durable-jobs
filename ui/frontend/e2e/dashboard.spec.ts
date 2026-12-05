@@ -202,7 +202,9 @@ test.describe('Dashboard', () => {
     // ...and a zero is NOT the colour of a non-zero count (Pending has some).
     await expect(normalValue).not.toHaveText('0')
     expect(await computedColor(failedValue)).not.toBe(await computedColor(normalValue))
-    await expect(failedValue).toHaveCSS('font-size', await normalValue.evaluate(element => getComputedStyle(element).fontSize))
+    // I6: a zero is also SMALLER than a count (it steps back in size as well as colour).
+    const sizeOf = (el: Locator) => el.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))
+    expect(await sizeOf(failedValue)).toBeLessThan(await sizeOf(normalValue))
   })
 
   test('healthy stats response clears queue failure emphasis', async ({ page }) => {

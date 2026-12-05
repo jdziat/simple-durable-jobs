@@ -33,8 +33,6 @@ export interface StatusChip {
   /** Hover text explaining what the number measures. */
   title: string
   href: string
-  /** True when the chip shows last-known data from before the strip went stale. */
-  stale: boolean
 }
 
 export interface StatusHealth {
@@ -85,12 +83,32 @@ export function failureRatePct(failed: number, completed: number, cancelled: num
   return finished > 0 ? (failed / finished) * 100 : null
 }
 
+// How bad a lifetime failure RATE is. A rate is a proportion, not a count: 0.05% (a handful of failures in a
+// large history) is not an incident, so it must not wear the colour of one. One set of thresholds, read by the
+// shell chip, the Dashboard verdict card and the Queues column, so the same rate never has two severities.
+// (The "N failed" chip stays red whenever failed > 0: that one is a count of jobs someone should look at.)
+
+/** A lifetime failure rate at or above this (percent) is amber. Below it the rate is neutral text. */
+export const FAIL_RATE_WARN_PCT = 1
+/** A lifetime failure rate at or above this (percent) is red. */
+export const FAIL_RATE_DANGER_PCT = 5
+
+export type FailRateLevel = 'neutral' | 'warn' | 'danger'
+
+/** Severity of a failure rate in percent (compared as-is, never rounded first); null (nothing finished) is neutral. */
+export function failRateLevel(pct: number | null): FailRateLevel {
+  if (pct === null) return 'neutral'
+  if (pct >= FAIL_RATE_DANGER_PCT) return 'danger'
+  if (pct >= FAIL_RATE_WARN_PCT) return 'warn'
+  return 'neutral'
+}
+
 /**
  * What every failure rate on every page means, said once. Shown as the tooltip beside each figure so
  * the same number never needs a second explanation, and a per-queue rate is never mistaken for the
  * fleet's (they share the formula, not the denominator).
  */
-export const FAILURE_RATE_NOTE = 'Lifetime failed / total finished jobs (completed + failed + cancelled), not a recent window.'
+export const FAILURE_RATE_NOTE = 'Lifetime failed / total finished jobs (completed + failed + cancelled), not a recent window. Under 1% is neutral, 1% to under 5% amber, 5% and over red.'
 
 /** The same sentence with this figure's numbers in it. */
 export function failureRateTitle(failed: number, finished: number): string {
@@ -140,7 +158,6 @@ function deriveChips(stats: StatsSnapshot, now: number, stale: boolean): StatusC
       name: `No active workers, ${detail}${note}. Show queues`,
       title: `No active workers: ${detail}. Nothing will be processed until a worker starts.`,
       href: '#/queues',
-      stale,
     })
   }
 
@@ -154,22 +171,22 @@ function deriveChips(stats: StatsSnapshot, now: number, stale: boolean): StatusC
       name: `${count(stats.totalFailed)} failed ${noun}${note}. Show failed jobs`,
       title: `${count(stats.totalFailed)} failed ${noun} across all queues, lifetime`,
       href: '#/jobs?status=failed',
-      stale,
     })
 
     const terminal = stats.totalCompleted + stats.totalFailed + stats.totalCancelled
     const pct = failureRatePct(stats.totalFailed, stats.totalCompleted, stats.totalCancelled)
-    if (pct !== null) {
+    // Hidden below the amber threshold: a 0.05% rate is not something to put in the header (the Dashboard card keeps it, as neutral text).
+    const level = failRateLevel(pct)
+    if (pct !== null && level !== 'neutral') {
       const rate = formatFailureRate(pct)
       chips.push({
         id: 'failure-rate',
-        tone: 'danger',
-        label: `${rate} fleet fail rate · lifetime`,
-        short: `${rate} fail rate`,
+        tone: level,
+        label: `${rate} lifetime fail rate`,
+        short: `${rate} lifetime`,
         name: `${rate} failure rate, lifetime failed over total finished${note}. Show failed jobs`,
         title: failureRateTitle(stats.totalFailed, terminal),
         href: '#/jobs?status=failed',
-        stale,
       })
     }
   }
@@ -184,7 +201,6 @@ function deriveChips(stats: StatsSnapshot, now: number, stale: boolean): StatusC
       name: `Oldest pending job is ${text} old${note}. Show queues`,
       title: `Oldest pending job across all queues: ${text}`,
       href: '#/queues',
-      stale,
     })
   }
 

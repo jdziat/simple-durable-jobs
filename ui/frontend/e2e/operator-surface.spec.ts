@@ -17,6 +17,8 @@ test.describe('Operator Surface', () => {
     await page.waitForSelector('.jobs-table', { timeout: 10000 })
 
     const rows = page.locator('.jobs-table tbody tr')
+    // The tenant filter is behind "More filters" (I6).
+    await page.getByRole('button', { name: /^More filters/ }).click()
     await page.getByPlaceholder('Tenant...').fill(TENANTS.GLOBEX)
 
     await expect(page).toHaveURL(new RegExp(`tenant=${TENANTS.GLOBEX}`))
@@ -61,6 +63,7 @@ test.describe('Operator Surface', () => {
     await page.waitForSelector('.jobs-table', { timeout: 10000 })
 
     await page.locator('.filters select').selectOption('dead-lettered')
+    await page.getByRole('button', { name: /^More filters/ }).click()
     await page.getByPlaceholder('Tenant...').fill(TENANTS.ACME)
 
     await expect(page).toHaveURL(new RegExp(`status=dead-lettered.*tenant=${TENANTS.ACME}`))

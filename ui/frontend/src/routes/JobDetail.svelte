@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import Button from '../lib/components/Button.svelte'
+  import ReloadButton from '../lib/components/ReloadButton.svelte'
   import ConfirmDialog from '../lib/components/ConfirmDialog.svelte'
   import PageState from '../lib/components/PageState.svelte'
   import { failureLine, JOB } from '../lib/loadError'
@@ -10,6 +11,7 @@
   import JobArgsResult from './job/JobArgsResult.svelte'
   import JobCheckpoints from './job/JobCheckpoints.svelte'
   import JobError from './job/JobError.svelte'
+  import JobSimilar from './job/JobSimilar.svelte'
   import JobHeader from './job/JobHeader.svelte'
   import JobRelations from './job/JobRelations.svelte'
   import JobSummary from './job/JobSummary.svelte'
@@ -80,7 +82,7 @@
     </PageState>
   {:else if view.kind === 'failed' && failure}
     <PageState icon="alert" kind="failed" line={failure.line}>
-      <Button variant="primary" size="sm" touch onclick={() => void page.reload()}>Reload</Button>
+      <ReloadButton onReload={() => page.reload()} />
       {#if failure.detail}
         <details class="error-details">
           <summary>Details</summary>
@@ -89,9 +91,10 @@
       {/if}
     </PageState>
   {:else if job}
-    <JobTimeline {job} />
-    <!-- What went wrong comes first, at every width. -->
+    <!-- One order at every width: what went wrong, what else failed like it, then the lifecycle. -->
     <JobError {job} />
+    <JobSimilar type={job.type} count={page.similarCount} failed={job.status === 'failed' || !!job.deadLetterReason} />
+    <JobTimeline {job} />
 
     <div class="detail-layout">
       <div class="left-pane">
@@ -151,6 +154,8 @@
     --label-col: 6.5rem;
 
     display: grid;
+    /* One explicit column: a wide child scrolls inside itself instead of stretching the page. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-4);
     min-width: 0;
   }
@@ -294,6 +299,7 @@
     }
 
     .job-detail :global(.error-box) { order: 2; }
+    .job-detail :global(.similar) { order: 2; }
     .job-detail :global(.timestamps) { order: 3; }
     .job-detail :global(.relations) { order: 4; }
     .job-detail :global(.failures) { order: 5; }

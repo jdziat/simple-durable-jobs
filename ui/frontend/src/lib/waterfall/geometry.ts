@@ -33,7 +33,8 @@ export interface FanOutLike {
 
 export type Row<J extends JobLike = JobLike, F extends FanOutLike = FanOutLike> =
   | { kind: 'root'; key: string; level: 1; job: J }
-  | { kind: 'fanout'; key: string; level: 2; fanOut: F }
+  /** `status` is the group's status as the children say it (see fanOutStatus), not the server's stored one. */
+  | { kind: 'fanout'; key: string; level: 2; fanOut: F; status: string }
   | { kind: 'job'; key: string; level: 2 | 3; job: J }
 
 export const ROW_HEIGHT = 48
@@ -59,6 +60,8 @@ export const COMPACT_MAX_WIDTH = 720
 /** Half the width of a point marker (a job that has not started), for keeping it inside the plot. */
 export const MARKER_HALF = 7
 /** Plain words for the scale, shown next to the chart whenever the axis is focused. */
+/** The phone's one line: the Key and the tooltip carry the rest. */
+export const SCALE_NOTE_COMPACT = 'Scale: finished jobs only'
 export const SCALE_NOTE = 'Scale: finished jobs only. A slanted break marks a running job cut short; its real time is printed beside it.'
 
 export function ms(value: TimeLike): number | null {
@@ -73,7 +76,23 @@ export function clamp(value: number, min: number, max: number): number {
 
 // ---- rows ------------------------------------------------------------------
 
-export function buildRows<J extends JobLike, F extends FanOutLike>(root: J, fanOuts: readonly F[], children: readonly J[]): Row<J, F>[] {
+/**
+ * A fan-out group's status, read from its children. The stored status lags (it said "pending" beside a
+ * running child and a completed one): any failed child makes the group failed, else any running or retrying
+ * child makes it running, else it is completed once every child is, else pending (nothing has started). A
+ * stored terminal status wins (a group the server closed is not re-opened by a poll), and a group with no
+ * children in the tree keeps its stored status.
+ */
+export function fanOutStatus(stored: string, children: readonly { status: string }[]): string {
+  if (stored === 'completed' || stored === 'failed' || stored === 'cancelled') return stored
+  if (children.length === 0) return stored
+  if (children.some((c) => c.status === 'failed')) return 'failed'
+  if (children.some((c) => c.status === 'running' || c.status === 'retrying')) return 'running'
+  if (children.every((c) => c.status === 'completed')) return 'completed'
+  return 'pending'
+}
+
+export function buildRows<J extends JobLike, F extends FanOutLike & { status?: string }>(root: J, fanOuts: readonly F[], children: readonly J[]): Row<J, F>[] {
   const sorted = [...fanOuts].sort((a, b) => (ms(a.createdAt) ?? 0) - (ms(b.createdAt) ?? 0))
   const byFanOut = new Map<string, J[]>()
   for (const job of children) {
@@ -84,8 +103,8 @@ export function buildRows<J extends JobLike, F extends FanOutLike>(root: J, fanO
   }
   const rows: Row<J, F>[] = [{ kind: 'root', key: `root:${root.id}`, level: 1, job: root }]
   for (const fanOut of sorted) {
-    rows.push({ kind: 'fanout', key: `fanout:${fanOut.id}`, level: 2, fanOut })
     const jobs = [...(byFanOut.get(fanOut.id) ?? [])].sort((a, b) => a.fanOutIndex - b.fanOutIndex)
+    rows.push({ kind: 'fanout', key: `fanout:${fanOut.id}`, level: 2, fanOut, status: fanOutStatus(fanOut.status ?? 'pending', jobs) })
     for (const job of jobs) rows.push({ kind: 'job', key: `job:${job.id}`, level: 3, job })
   }
   for (const job of children) {
@@ -278,6 +297,24 @@ export function pendingMarkerX(scale: Scale): number {
 /** Gap between the track edge and the marker, and between the marker and its label. */
 export const NO_START_PAD = 4
 export const NO_START_LABEL = 'no start time'
+/** The label's drawn width in the 12px mono face (13 characters), used to keep the fan-out spine off it. */
+export const NO_START_LABEL_PX = 98
+
+/**
+ * Where the "no start time" label starts, or null when it cannot be drawn without colliding. The fan-out
+ * connector spine is a vertical dashed line at a time position; where that position falls inside the label's
+ * box (it did at 1440px) the line cut through the words. The label then moves to just right of the spine, or
+ * is dropped (the marker, its tooltip and the row's accessible name still say "not started") when it would
+ * run past the plot.
+ */
+export function noStartLabelX(scale: Scale, spineX: number | undefined): number | null {
+  const base = pendingMarkerX(scale) + MARKER_HALF + 8
+  if (spineX === undefined) return base
+  const pad = 3
+  if (spineX + pad < base || spineX - pad > base + NO_START_LABEL_PX) return base
+  const shifted = spineX + 8
+  return shifted + NO_START_LABEL_PX <= scale.plotEnd ? shifted : null
+}
 
 export interface OngoingLayout {
   /** Where the bar ends (and the break marker sits, when broken). */

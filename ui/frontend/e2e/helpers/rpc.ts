@@ -21,12 +21,29 @@ export async function rewriteRpc(
   await page.route(isRpc(method), async (route) => {
     const request = (route.request().postDataJSON() ?? {}) as Json
     if (!when(request)) return route.continue()
-    const response = await route.fetch()
-    const body = await response.json()
+    // Only the NETWORK read can lose the race with teardown: when the test ends, an in-flight poll's fetch (or reading
+    // its body) fails with a "closed" / "disposed" error because nobody is left to read the answer. That one error, from
+    // that one call, is swallowed (the page may still report open for a moment while the context closes). An error thrown
+    // by the test's own `mutate`, or any other fetch failure, is a real failure and surfaces, whatever its text says.
+    let body: Json
+    let response: Awaited<ReturnType<typeof route.fetch>>
+    try {
+      response = await route.fetch()
+      body = await response.json()
+    } catch (error) {
+      if (page.isClosed() || /has been closed|has been disposed/i.test(String(error))) return
+      throw error
+    }
     mutate(body.result ?? body, request)
     const headers = { ...response.headers(), 'content-type': 'application/json' }
     delete headers['content-length']
-    await route.fulfill({ status: response.status(), headers, body: JSON.stringify(body) })
+    try {
+      await route.fulfill({ status: response.status(), headers, body: JSON.stringify(body) })
+    } catch (error) {
+      // Answering a request whose page is going away is the same teardown race.
+      if (page.isClosed() || /has been closed|has been disposed/i.test(String(error))) return
+      throw error
+    }
   })
 }
 

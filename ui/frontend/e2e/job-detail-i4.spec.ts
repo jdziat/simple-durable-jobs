@@ -131,7 +131,7 @@ test.describe('Job detail: one action bar, with the consequence in words', () =>
 test.describe('Job detail: where this job sits', () => {
   test('a job links to its queue and to failed jobs of its type', async ({ page }) => {
     await page.goto(jobUrl(JOBS.FAILED_4))
-    const related = page.getByRole('region', { name: 'Related' })
+    const related = page.getByTestId('similar')
     await expect(page.locator('.meta-item', { hasText: 'Queue' }).getByRole('link', { name: 'default', exact: true })).toHaveAttribute('href', '#/jobs?all=1&queue=default')
     const similar = related.getByRole('link', { name: /^Failed .* jobs/ })
     await similar.click()
@@ -158,7 +158,8 @@ test.describe('Job detail: where this job sits', () => {
     await page.goto(jobUrl(JOBS.COMPLETED_1))
     await expect(page.locator('.job-detail .header')).toBeVisible()
     await expect(page.locator('.workflow-section')).toHaveCount(0)
-    await expect(page.locator('.relations')).not.toContainText('None')
+    // (no relations at all: the card is not drawn, so there is no empty "none" row either)
+    await expect(page.locator('.job-detail')).not.toContainText('None')
   })
 
   test('the workflow root lists its failed children as links, in the same card the workflow page has', async ({ page }) => {
@@ -237,6 +238,8 @@ test.describe('Job detail: long and hostile content', () => {
     await expect(page.locator('.args-box pre')).toContainText('<img src=x')
     await expect(page.locator('.error-box pre')).toContainText('<img src=x')
     await expect(page.locator('.args-box img, .error-box img')).toHaveCount(0)
+    // A negative: an injected handler would run on the image's error event, a task or two after render. There is no state
+    // to wait for when the right outcome is that nothing happens, so give the event loop a beat before reading.
     await page.waitForTimeout(300)
     expect(await page.evaluate(() => (window as any).__pwned)).toBeUndefined()
   })
@@ -269,6 +272,7 @@ test.describe('Job detail: states', () => {
     await expect(page.locator('.page-state[data-kind="missing"]')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Back to jobs' })).toBeVisible()
     await expect(page).toHaveTitle(/Not found/)
+    // A negative: "no further request" cannot wait for an event, so it waits past the 3s poll that would have made one.
     await page.waitForTimeout(4500)
     expect(calls.count).toBe(1)
   })
@@ -277,6 +281,7 @@ test.describe('Job detail: states', () => {
     const calls = countRpc(page, 'GetJob')
     await page.goto('/#/jobs/00000000-0000-4000-8000-000000000000')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Job not found')
+    // A negative: "no further request" cannot wait for an event, so it waits past the 3s poll that would have made one.
     await page.waitForTimeout(4500)
     expect(calls.count).toBe(1)
   })
@@ -291,6 +296,7 @@ test.describe('Job detail: states', () => {
     await expect(page.locator('.error-details pre')).toBeHidden()
     await page.locator('.error-details summary').click()
     await expect(page.locator('.error-details pre')).toContainText('db is down')
+    // A negative: "no further request" cannot wait for an event, so it waits past the 3s poll that would have made one.
     await page.waitForTimeout(4500)
     expect(calls.count).toBe(1)
     await page.getByRole('button', { name: 'Reload', exact: true }).click()
@@ -321,6 +327,7 @@ test.describe('Job detail: states', () => {
     const done = countRpc(page, 'GetJob', isJob(JOBS.COMPLETED_2))
     await page.goto(jobUrl(JOBS.COMPLETED_2))
     await expect(page.locator('.header .status')).toHaveText('completed')
+    // A negative: a settled job is not polled; 7s is past the 5s safety poll and the 3s running-job poll.
     await page.waitForTimeout(7000)
     expect(done.count).toBe(1)
   })
@@ -335,8 +342,10 @@ test.describe('Job detail: states', () => {
 
     await page.getByTestId('live-toggle').click()
     await expect(page.getByTestId('frozen-notice')).toBeVisible()
+    // Settle: let a request that was already in flight when the notice showed land before it is counted.
     await page.waitForTimeout(400)
     const frozenAt = calls.count
+    // A negative: frozen means no request over a window longer than the 3s poll (and the 5s safety poll).
     await page.waitForTimeout(7000)
     expect(calls.count).toBe(frozenAt)
     await page.getByTestId('frozen-notice').getByRole('button', { name: 'Resume' }).click()
@@ -564,6 +573,7 @@ test.describe('Workflow: navigation and states', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Workflow not found')
     await expect(page.locator('.page-state[data-kind="missing"]')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Back to workflows' })).toBeVisible()
+    // A negative: "no further request" cannot wait for an event, so it waits past the 3s poll that would have made one.
     await page.waitForTimeout(4500)
     expect(calls.count).toBe(1)
   })
@@ -573,6 +583,7 @@ test.describe('Workflow: navigation and states', () => {
     await failRpc(page, 'GetWorkflow', 500, 'internal', 'db is down')
     await page.goto(`/#/workflows/${JOBS.WORKFLOW_ROOT}`)
     await expect(page.locator('.page-state[data-kind="failed"]')).toContainText('The server hit an error.')
+    // A negative: "no further request" cannot wait for an event, so it waits past the 3s poll that would have made one.
     await page.waitForTimeout(4500)
     expect(calls.count).toBe(1)
     await page.getByRole('button', { name: 'Reload', exact: true }).click()

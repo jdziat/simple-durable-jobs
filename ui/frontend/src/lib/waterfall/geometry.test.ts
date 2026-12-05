@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
-  barCoords, barPercent, buildRows, markerShape, pendingMarkerX, ongoingLayout, MARKER_HALF, NO_START_PAD, NO_START_LABEL, SCALE_NOTE, computeDomain, connectorStarts, filterRows, formatDuration, jobDurationMs,
+  fanOutStatus, barCoords, barPercent, buildRows, markerShape, pendingMarkerX, noStartLabelX, NO_START_LABEL_PX, ongoingLayout, MARKER_HALF, NO_START_PAD, NO_START_LABEL, SCALE_NOTE, computeDomain, connectorStarts, filterRows, formatDuration, jobDurationMs,
   layoutFor, makeScale, MIN_BAR_WIDTH, MIN_TIMELINE_WIDTH, ONGOING_BAR_MAX_WIDTH, ONGOING_BAR_MIN_WIDTH,
   responsiveLabelWidth, summarize, summaryText, tickStep, ticks, xForTime, type JobLike,
 } from './geometry'
@@ -183,6 +183,39 @@ describe('scale and bars', () => {
     expect(NO_START_LABEL).toBe('no start time')
   })
 
+  test('the "no start time" label never sits under the fan-out spine, at any spine position, at 1024, 1280 and 1440 widths', () => {
+    // The plot width the chart gets at each viewport: the container is the viewport minus the 56px rail and the page's
+    // padding, and the label column (layoutFor) takes its share; layoutFor is the one source for the timeline width.
+    for (const viewport of [1024, 1280, 1440]) {
+      const sc = makeScale({ start: NOW - 100_000, end: NOW, focused: false }, layoutFor(viewport - 56 - 2 * 24 - 2).timelineWidth)
+      for (let spine = Math.floor(sc.left); spine <= sc.plotEnd; spine += 1) {
+        const x = noStartLabelX(sc, spine)
+        if (x === null) continue
+        // the label's box [x, x + width] never contains the spine (3px clearance) ...
+        expect(spine < x - 2 || spine > x + NO_START_LABEL_PX + 2, `spine ${spine} vs label ${x}`).toBe(true)
+        // ... and it still fits inside the plot.
+        expect(x + NO_START_LABEL_PX).toBeLessThanOrEqual(sc.plotEnd + 0.001)
+      }
+    }
+  })
+
+  test('the label stays where it was when nothing is near it, and is dropped (not overdrawn) when there is no room', () => {
+    const sc = makeScale({ start: NOW - 100_000, end: NOW, focused: false }, 1000)
+    const base = pendingMarkerX(sc) + MARKER_HALF + 8
+    expect(noStartLabelX(sc, undefined)).toBe(base)
+    expect(noStartLabelX(sc, sc.plotEnd - 1)).toBe(base)
+    // a spine inside the label's box moves it past the spine
+    const moved = noStartLabelX(sc, base + 20)
+    expect(moved).toBe(base + 28)
+    // a plot so narrow that the moved label would run off it: no label (never an overdrawn one)
+    const tight = makeScale({ start: NOW - 100_000, end: NOW, focused: false }, 200)
+    const tightBase = pendingMarkerX(tight) + MARKER_HALF + 8
+    const spine = tight.plotEnd - NO_START_LABEL_PX + 4 // inside the label's box, and the moved label would pass plotEnd
+    expect(spine).toBeGreaterThan(tightBase - 3)
+    expect(spine).toBeLessThan(tightBase + NO_START_LABEL_PX + 3)
+    expect(noStartLabelX(tight, spine)).toBeNull()
+  })
+
   test('the pin follows the scale (a different width, a focused axis), not the data', () => {
     const wide = makeScale({ start: NOW - 5000, end: NOW, focused: true }, 2000)
     expect(pendingMarkerX(wide)).toBe(wide.left + MARKER_HALF + NO_START_PAD)
@@ -293,5 +326,31 @@ describe('responsive layout', () => {
 
   test('before the first measurement the chart is not compact', () => {
     expect(layoutFor(0).compact).toBe(false)
+  })
+})
+
+describe('fanOutStatus: a group says what its children say', () => {
+  const kids = (...statuses: string[]) => statuses.map((status) => ({ status }))
+  test('running while any child runs, even beside completed ones (the stored status lagged at "pending")', () => {
+    expect(fanOutStatus('pending', kids('completed', 'running', 'pending'))).toBe('running')
+    expect(fanOutStatus('pending', kids('completed', 'retrying'))).toBe('running')
+  })
+  test('failed when any child failed (it is what an operator must see), before running', () => {
+    expect(fanOutStatus('pending', kids('completed', 'failed', 'running'))).toBe('failed')
+  })
+  test('completed once every child is; pending when nothing has started', () => {
+    expect(fanOutStatus('pending', kids('completed', 'completed'))).toBe('completed')
+    expect(fanOutStatus('pending', kids('pending', 'pending'))).toBe('pending')
+    expect(fanOutStatus('pending', kids('completed', 'pending'))).toBe('pending')
+  })
+  test('a stored terminal status wins; no children in the tree keeps the stored status', () => {
+    expect(fanOutStatus('completed', kids('running'))).toBe('completed')
+    expect(fanOutStatus('failed', kids('completed'))).toBe('failed')
+    expect(fanOutStatus('pending', [])).toBe('pending')
+  })
+  test('buildRows puts the derived status on the group row', () => {
+    const rows = buildRows(job('root', 'running'), [{ id: 'f', createdAt: t(-50), status: 'pending' }], [job('c1', 'completed', { fanOutId: 'f', fanOutIndex: 0 }), job('c2', 'running', { fanOutId: 'f', fanOutIndex: 1 })])
+    const group = rows.find((r) => r.kind === 'fanout')!
+    expect(group.kind === 'fanout' && group.status).toBe('running')
   })
 })

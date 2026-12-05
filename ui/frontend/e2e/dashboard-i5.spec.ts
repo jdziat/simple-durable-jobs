@@ -115,7 +115,7 @@ test.describe('Verdict: one answer, built from the status strip', () => {
     await expect(cell(page, 'failure-rate')).toHaveAccessibleName(/^[\d.]+% failure rate/)
     // The visible label says whose rate it is and over what window, so no hover is needed to read it.
     await expect(cell(page, 'failure-rate').locator('.ops-label')).toHaveText('Fleet fail rate · lifetime')
-    await expect(page.getByTestId('shell-status').locator('[data-chip="failure-rate"] .chip-long')).toHaveText(/^[\d.]+% fleet fail rate · lifetime$/)
+    await expect(page.getByTestId('shell-status').locator('[data-chip="failure-rate"] .chip-long')).toHaveText(/^[\d.]+% lifetime fail rate$/)
     await expect(cell(page, 'workers')).toHaveAccessibleName(/^\d+ active workers/)
     await expect(cell(page, 'backlog')).toHaveAccessibleName(/open work/)
     await cell(page, 'failed').click()
@@ -227,6 +227,8 @@ test.describe('Recent failures and oldest pending', () => {
     await expect(oldest).toHaveAttribute('href', '#/jobs?status=pending&queue=default')
     await expect(oldest).toHaveAttribute('data-tone', 'danger')
     await expect(page.getByRole('heading', { name: 'Oldest pending', level: 2 })).toHaveCount(0)
+    // A negative: nothing may be asked. 800ms is longer than the page's own first-load requests, which are already
+    // settled (the verdict is visible); there is no event to wait for when the correct behaviour is to do nothing.
     await page.waitForTimeout(800)
     expect(pendingLookups).toHaveLength(0)
     await oldest.click()
@@ -414,7 +416,8 @@ test.describe('Stale header at 1280: the status group has its own room', () => {
     // ONE freshness cue: the chip says how long, the heartbeat text steps aside (it used to read "updated 9s ago" beside "Stale 8s").
     // Short timeouts on purpose: both must have flipped in the render that showed the chip. (With the retry window of the
     // default 5s, an age-only heartbeat would catch up at 15s and this would pass or fail with the timing: the blocker.)
-    await expect(page.locator('.heartbeat-text')).toHaveText('', { timeout: 750 })
+    // I6: the text is ONE short word, never blank: a red dot with no words asks the reader to guess.
+    await expect(page.locator('.heartbeat-text')).toHaveText('stale', { timeout: 750 })
     await expect(page.locator('.heartbeat')).toHaveClass(/stale/, { timeout: 750 })
   })
 })
@@ -455,8 +458,8 @@ test.describe('Loading is neutral', () => {
       await page.route('**/jobs.v1.JobsService/GetStats', async (route) => { await gate; await route.continue() })
       await page.goto(DASH)
       await expect(page.getByRole('status', { name: 'Loading dashboard' })).toBeVisible()
-      await expect(page.getByTestId('live-toggle')).toContainText('Connecting')
-      await expect(page.getByTestId('live-toggle')).toHaveAccessibleName(/^Connecting\./)
+      // I6: "Connecting" is the STATS answer, said by the heartbeat; the toggle names the event stream only.
+      await expect(page.getByTestId('live-toggle')).not.toContainText('Connecting')
       await expect(page.locator('.heartbeat')).not.toHaveClass(/stale/)
       await expect(page.locator('.heartbeat')).not.toHaveClass(/degraded/)
       const color = await page.locator('.heartbeat').evaluate((e) => getComputedStyle(e).color)
@@ -466,7 +469,6 @@ test.describe('Loading is neutral', () => {
       await expect(page.locator('.sk-cell')).toHaveCount(5)
       release()
       await expect(page.locator('.verdict')).toBeVisible()
-      await expect(page.getByTestId('live-toggle')).not.toContainText('Connecting')
     })
   }
 
@@ -513,9 +515,11 @@ test.describe('Layout: no dead band, no trailing void, a full-height rail', () =
   test('a phone header shows its pills with words: "fail rate", "oldest 1h5xm"', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 })
     await open(page)
-    const strip = page.getByTestId('shell-status')
-    await expect(strip.locator('[data-chip="failure-rate"] .chip-short')).toHaveText(/^\d+\.\d+% fail rate$/)
-    await expect(strip.locator('[data-chip="oldest-pending"] .chip-short')).toHaveText(/^oldest \d+h\d+m$/)
+    // I6: one summary chip on a phone; its details are the pills, with their words.
+    await page.getByTestId('shell-summary').click()
+    const strip = page.getByTestId('shell-details')
+    await expect(strip.locator('[data-chip="failure-rate"]')).toHaveText(/^\s*\d+\.\d+% lifetime\s*$/)
+    await expect(strip.locator('[data-chip="oldest-pending"]')).toHaveText(/^\s*oldest \d+h\d+m\s*$/)
   })
 })
 
@@ -554,12 +558,14 @@ test.describe('Top queues: a real trend or no column', () => {
 test.describe('Numbers agree across pages', () => {
   test('a queue\'s backlog on Top queues is its backlog on Queues; the header backlog is their sum; the rates share one formula', async ({ page }) => {
     await open(page)
-    await expect(page.locator('.top-queues tbody tr').first()).toBeVisible()
+    await expect(page.locator('.top-queues tbody tr .queue-name a').first()).toBeVisible()
     const top = await page.locator('.top-queues tbody tr').evaluateAll((rows) => Object.fromEntries(rows.map((r) => [r.querySelector('.queue-name')!.textContent!.trim(), Number(r.querySelectorAll('td')[1].textContent!.replace(/,/g, ''))])))
     const headerBacklog = Number((await cell(page, 'backlog').locator('strong').innerText()).replace(/,/g, ''))
     const headerRate = await cell(page, 'failure-rate').locator('strong').innerText()
     await page.goto('/#/queues')
-    await expect(page.locator('.queues-table tbody tr').first()).toBeVisible()
+    // Real rows, not the skeleton rows that sit in the same tbody while the first read is in flight.
+    await expect(page.locator('.queues-table tbody tr.skeleton-row')).toHaveCount(0)
+    await expect(page.locator('.queues-table tbody tr .queue-link').first()).toBeVisible()
     const rows = await page.locator('.queues-table tbody tr').evaluateAll((rs) => rs.map((r) => ({
       name: r.querySelector('.queue-link')!.textContent!.trim(),
       backlog: Number(r.querySelector('[data-col="backlog"]')!.textContent!.replace(/,/g, '')),
@@ -569,7 +575,7 @@ test.describe('Numbers agree across pages', () => {
     expect(rows.reduce((n, r) => n + r.backlog, 0)).toBe(headerBacklog)
     // Open work is more than pending: the two columns say different things, and each says which.
     expect(rows.some((r) => r.backlog > r.pending)).toBe(true)
-    await expect(page.locator('.queues-table thead th', { hasText: 'Open work' })).toHaveAttribute('title', /pending \+ running \+ retrying \+ waiting \+ paused jobs.*Running jobs are included/)
+    await expect(page.locator('.queues-table thead th', { hasText: 'Open work' })).toHaveAttribute('title', /pending \+ running \+ retrying \+ waiting jobs.*Running jobs are included.*Paused jobs are counted separately/)
     // The fleet rate is the formula over the footer's own totals.
     const t = await page.locator('.totals-footer').evaluate((el) => {
       const n = (w: string) => Number(Array.from(el.querySelectorAll('span')).find((s) => s.textContent!.trim().endsWith(w))!.querySelector('.num')!.textContent)

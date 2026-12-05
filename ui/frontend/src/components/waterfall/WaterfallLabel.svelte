@@ -34,14 +34,16 @@
     {#if row.fanOut.failedCount > 0}
       <span class="fanout-failed">{row.fanOut.failedCount} failed</span>
     {/if}
-    <StatusBadge status={row.fanOut.status} />
+    <StatusBadge status={row.status} />
   </div>
 {:else}
   <div class="job-label" class:compact style:padding-left={`calc(var(--sp-4) * ${row.level - 1})`}>
     <StatusGlyph status={row.job.status} />
     <!-- tabindex -1: the row is the one tab stop; Enter on the row opens this link's target. -->
-    <a href={`#/jobs/${encodeURIComponent(row.job.id)}`} class="job-link" tabindex="-1" onclick={(event) => follow(event, row.job.id)}>
-      <span class="job-type">{row.job.type}{#if current}<span class="here">this job</span>{/if}</span>
+    <a href={`#/jobs/${encodeURIComponent(row.job.id)}`} class="job-link" class:has-here={current} tabindex="-1" onclick={(event) => follow(event, row.job.id)}>
+      <!-- The "this job" mark is its own flex item: the type name is what gets the ellipsis, never the mark (it used to sit
+           inside the clipped name and lose its right edge). -->
+      <span class="job-type-line"><span class="job-type">{row.job.type}</span>{#if current}<span class="here">this job</span>{/if}</span>
       <span class="job-id">{row.job.id}</span>
       <span class="queue-badge">{row.job.queue}</span>
     </a>
@@ -126,6 +128,7 @@
 
   .job-link {
     display: grid;
+    min-height: 24px;
     grid-template-columns: minmax(0, 13ch) minmax(0, 1fr) max-content;
     align-items: center;
     flex: 1 1 auto;
@@ -140,6 +143,16 @@
     color: var(--accent-text);
   }
 
+  .job-type-line {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .job-link.has-here {
+    grid-template-columns: minmax(0, 22ch) minmax(0, 1fr) max-content;
+  }
+
   .job-type {
     min-width: 0;
     overflow: hidden;
@@ -152,6 +165,7 @@
   }
 
   .here {
+    flex: none;
     margin-left: var(--sp-2);
     padding: 0 var(--sp-1);
     border: 1px solid var(--accent);

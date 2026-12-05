@@ -109,6 +109,7 @@
   }
 
   .table-scroll {
+    position: relative; /* containing block for the visually-hidden labels inside */
     overflow-x: auto;
   }
 

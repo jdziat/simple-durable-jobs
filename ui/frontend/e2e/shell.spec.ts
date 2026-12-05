@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { countRpc } from './helpers/rpc'
 import { JOBS } from './helpers/seed-data'
 
 // I1 shell: one h1 per route, per-route document.title, labelled nav badges,
@@ -170,7 +171,9 @@ test.describe('Shell status strip', () => {
     await routeFailedStats(page, 7)
     await page.setViewportSize({ width: 375, height: 800 })
     await page.goto('/')
-    const chip = page.getByTestId('shell-status').locator('[data-chip="failed"]')
+    // I6: with several chips the phone bar shows ONE summary chip; the chips themselves are in its details.
+    await page.getByTestId('shell-summary').click()
+    const chip = page.getByTestId('shell-details').locator('[data-chip="failed"]')
     await expect(chip).toBeVisible()
     const box = (await chip.boundingBox())!
     expect(box.height).toBeGreaterThanOrEqual(44)
@@ -392,12 +395,15 @@ test.describe('Shell status strip states', () => {
     })
     await page.setViewportSize({ width: 375, height: 800 })
     await page.goto('/')
-    const strip = page.getByTestId('shell-status')
-    await expect(strip.locator('[data-chip="no-workers"]')).toHaveText('No workers')
-    await expect(strip.locator('[data-chip="failed"]')).toHaveText('7 failed')
-    await expect(strip.locator('[data-chip="failure-rate"] .chip-short')).toHaveText(/^\d+\.\d+% fail rate$/)
-    await expect(strip.locator('[data-chip="failure-rate"] .chip-long')).toBeHidden()
-    await expect(strip.locator('[data-chip="oldest-pending"] .chip-short')).toHaveText(/^oldest 1h5\dm$/)
+    // I6: four problems are ONE summary chip in the one-row bar; opening it lists them, with their words, as 44px links.
+    await expect(page.getByTestId('shell-summary')).toContainText('No workers')
+    await expect(page.getByTestId('shell-summary')).toContainText('+3')
+    await page.getByTestId('shell-summary').click()
+    const strip = page.getByTestId('shell-details')
+    await expect(strip.locator('[data-chip="no-workers"]')).toHaveText(/^\s*No workers\s*$/)
+    await expect(strip.locator('[data-chip="failed"]')).toHaveText(/^\s*7 failed\s*$/)
+    await expect(strip.locator('[data-chip="failure-rate"]')).toHaveText(/^\s*\d+\.\d+% lifetime\s*$/)
+    await expect(strip.locator('[data-chip="oldest-pending"]')).toHaveText(/^\s*oldest 1h5\dm\s*$/)
     for (const chip of await strip.locator('a.chip').all()) {
       const box = (await chip.boundingBox())!
       expect(box.height).toBeGreaterThanOrEqual(44)
@@ -425,8 +431,10 @@ test.describe('Document title after detail routes', () => {
     for (const [name, title] of [['Queues', 'Queues · Durable Jobs'], ['Scheduled', 'Scheduled · Durable Jobs'], ['Workflows', 'Workflows · Durable Jobs']]) {
       await page.locator('.nav-links').getByRole('link', { name }).click()
       await expect(page).toHaveTitle(title)
-      // Detail pages poll every 5s: the title must stay put after a poll as well.
-      await page.waitForTimeout(250)
+      // The title must stay put after a poll as well. Count GetStats requests from HERE (after the click took effect): a
+      // request already in flight before it cannot satisfy the wait, only one STARTED afterwards can.
+      const polls = countRpc(page, 'GetStats')
+      await expect.poll(() => polls.count, { timeout: 10_000 }).toBeGreaterThanOrEqual(1)
       await expect(page).toHaveTitle(title)
     }
   })

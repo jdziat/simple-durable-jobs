@@ -1,14 +1,14 @@
 <script lang="ts">
-  import Button from './Button.svelte'
+  import ReloadButton from './ReloadButton.svelte'
   import PageState from './PageState.svelte'
   import { failureLine, type Noun } from '../loadError'
 
   // A route that failed before it had anything to show: one plain line, Reload, and the raw text under Details.
-  let { raw, noun, onReload }: { raw: string; noun: Noun; onReload: () => void } = $props()
+  let { raw, noun, onReload }: { raw: string; noun: Noun; onReload: () => unknown } = $props()
 </script>
 
 <PageState icon="alert" kind="failed" line={failureLine(raw, noun)}>
-  <Button variant="primary" size="sm" touch onclick={onReload}>Reload</Button>
+  <ReloadButton {onReload} />
   {#if raw}
     <details class="error-details">
       <summary>Details</summary>

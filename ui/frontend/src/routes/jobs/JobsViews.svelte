@@ -2,7 +2,7 @@
   import type { JobsPageController } from './jobsPage.svelte'
   import type { JobsView } from '../../lib/savedViews'
 
-  let { page }: { page: JobsPageController } = $props()
+  let { page, alignEnd = false }: { page: JobsPageController; /** Open the panel leftwards from the trigger (the trigger sits at the right edge). */ alignEnd?: boolean } = $props()
 
   let open = $state(false)
   let name = $state('')
@@ -47,7 +47,7 @@
     onclick={() => { open = !open }}
   >Views{#if page.views.length > 0}<span class="ctl-badge" aria-label={`${page.views.length} saved`}>{page.views.length}</span>{/if} <span aria-hidden="true">▾</span></button>
   {#if open}
-    <div id="jobs-views-panel" class="panel" role="group" aria-label="Saved views">
+    <div id="jobs-views-panel" class="panel" class:end={alignEnd} role="group" aria-label="Saved views">
       <!-- The quick views (Needs attention, Stuck pending, Running, All) live in the preset row. -->
       <p class="group-label">Saved views</p>
       {#each page.views as view (view.id)}
@@ -83,6 +83,11 @@
   .save-name:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
+  }
+
+  .panel.end {
+    right: 0;
+    left: auto;
   }
 
   .panel {

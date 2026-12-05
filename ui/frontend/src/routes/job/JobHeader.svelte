@@ -18,6 +18,7 @@
   let caption = $derived(job ? restartCaption(job, page.checkpoints.length) : '')
   // The long variant is a real warning (something will be cleared): it gets the weight; "Restarts the job." stays quiet.
   let risky = $derived(job ? restartRisk(job, page.checkpoints.length) : false)
+  let hasRestart = $derived(page.actions.some((a) => a.kind === 'retry' || a.kind === 'requeue'))
   const noteId = 'restart-note'
 
   // "Jobs" goes back through history when the list is right behind this page (filters and
@@ -45,7 +46,7 @@
   {#snippet status()}
     <!-- Stale data is a state of the page, so it lives in the header's reserved slot: it moves nothing. -->
     {#if page.refreshFailed}
-      <StaleChip testid="job-stale" since={page.lastUpdated} onReload={() => void page.reload()} />
+      <StaleChip testid="job-stale" since={page.lastUpdated} onReload={() => page.reload()} />
     {/if}
   {/snippet}
   {#snippet meta()}
@@ -58,26 +59,31 @@
   {/snippet}
   {#snippet actions()}
     {#if job}
-      {#each page.actions as action (action.kind)}
-        <span class="action" title={action.hint}>
-          <Button
-            variant={action.variant}
-            size="sm"
-            touch
-            class={action.className}
-            disabled={page.acting !== null}
-            describedby={action.kind === 'retry' || action.kind === 'requeue' ? noteId : undefined}
-            onclick={() => page.request(action.kind)}
-          >{action.label}</Button>
-          <!-- Right beside the button it is about: what the restart will really do to THIS job. -->
-          {#if action.kind === 'retry' || action.kind === 'requeue'}
-            <span class="note" class:risk={risky} id={noteId}>
-              {#if risky}<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d={icons.alert} /></svg>{/if}
-              <span>{caption}</span>
+      <!-- The buttons are one row; what a restart will do to THIS job is a line UNDER the pair, so it never sits
+           between Retry and Delete (reading "Retry ... Delete" with a sentence in the middle invites the wrong click). -->
+      <div class="action-stack">
+        <div class="action-row">
+          {#each page.actions as action (action.kind)}
+            <span class="action" title={action.hint}>
+              <Button
+                variant={action.variant}
+                size="sm"
+                touch
+                class={action.className}
+                disabled={page.acting !== null}
+                describedby={action.kind === 'retry' || action.kind === 'requeue' ? noteId : undefined}
+                onclick={() => page.request(action.kind)}
+              >{action.label}</Button>
             </span>
-          {/if}
-        </span>
-      {/each}
+          {/each}
+        </div>
+        {#if hasRestart}
+          <span class="note" class:risk={risky} id={noteId}>
+            {#if risky}<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d={icons.alert} /></svg>{/if}
+            <span>{caption}</span>
+          </span>
+        {/if}
+      </div>
     {/if}
   {/snippet}
 </PageHeader>
@@ -98,14 +104,28 @@
     overflow-wrap: anywhere;
   }
 
-  .action {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--sp-3);
+  .action-stack {
+    display: grid;
+    justify-items: end;
+    gap: var(--sp-2);
     min-width: 0;
   }
 
-  /* Beside the button it is about, in the same row, never wrapped away from it on a desktop. */
+  .action-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--sp-2);
+  }
+
+  .action {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  /* Under the pair of buttons it is about, right-aligned with them, on every width. */
   .note {
     display: inline-flex;
     align-items: flex-start;
@@ -138,6 +158,8 @@
   @media (max-width: 767px) {
     /* The buttons become a flush, top-aligned pair in the header's action row; the caption is the
        full-width line under them. (display: contents lets button and caption join that row directly.) */
+    .action-stack,
+    .action-row,
     .action {
       display: contents;
     }

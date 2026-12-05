@@ -1,12 +1,15 @@
 <script lang="ts">
+  import HealthGlyph from '../../lib/components/HealthGlyph.svelte'
   import { cronToProse } from '../../lib/cron'
   import {
     ariaSortFor,
     healthText,
+    hasAnyLastRun,
     healthTitle,
     healthTone,
     lastRunText,
     nextRunLabel,
+    scheduleJobsHref,
     type ScheduleRow,
     type ScheduleSortKey,
   } from '../../lib/scheduledModel'
@@ -16,14 +19,18 @@
   let { page, narrow }: { page: ScheduledPage; narrow: boolean } = $props()
 
   type Col = { label: string; sort?: ScheduleSortKey }
-  const columns: Col[] = [
+  // The Last run column is only there when the API has a last run for at least one schedule: a column of
+  // "never run" down every row is width spent on nothing.
+  let showLast = $derived(hasAnyLastRun(page.all))
+  let columns = $derived<Col[]>([
     { label: 'Name', sort: 'name' },
     { label: 'Cron', sort: 'schedule' },
     { label: 'Queue', sort: 'queue' },
     { label: 'Next run', sort: 'nextRun' },
-    { label: 'Last run', sort: 'lastRun' },
-    { label: 'Health', sort: 'health' },
-  ]
+    ...(showLast ? [{ label: 'Last run', sort: 'lastRun' as const }] : []),
+    { label: 'Health', sort: 'health' as const },
+    { label: 'Jobs' },
+  ])
 
   const at = (ms: number) => absolute(new Date(ms))
   const hm = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -37,6 +44,7 @@
 {#snippet health(row: ScheduleRow)}
   {@const title = healthTitle(row, at)}
   <span class="health-badge health-{row.health}" data-tone={healthTone(row.health)} {title}>
+    <HealthGlyph health={row.health} />
     {healthText(row)}{#if title}<span class="visually-hidden">. {title}</span>{/if}
   </span>
 {/snippet}
@@ -45,7 +53,7 @@
   {#if row.lastRun !== null}
     <span class="time" title={at(row.lastRun)}>{lastRunText(row.lastRun, page.now)}</span>
   {:else}
-    <span class="muted" title="Has not run yet">—</span>
+    <span class="muted" title="This schedule has not fired yet">never run</span>
   {/if}
 {/snippet}
 
@@ -69,8 +77,9 @@
           <dl>
             <div><dt>Queue</dt><dd class="mono">{row.queue || '—'}</dd></div>
             <div><dt>Next run</dt><dd class="time">{nextText(row)}</dd></div>
-            <div><dt>Last run</dt><dd>{@render last(row)}</dd></div>
+            {#if showLast}<div><dt>Last run</dt><dd>{@render last(row)}</dd></div>{/if}
           </dl>
+          <a class="view-jobs" href={scheduleJobsHref(row)} aria-label={`View jobs for ${row.name}`}>View jobs</a>
         </li>
       {/each}
     </ul>
@@ -116,8 +125,9 @@
               </td>
               <td><span class="mono">{row.queue || '—'}</span></td>
               <td><span class="time">{nextText(row)}</span></td>
-              <td>{@render last(row)}</td>
+              {#if showLast}<td>{@render last(row)}</td>{/if}
               <td>{@render health(row)}</td>
+              <td><a class="view-jobs" href={scheduleJobsHref(row)} aria-label={`View jobs for ${row.name}`}>View jobs</a></td>
             </tr>
           {/each}
         {/if}
@@ -128,6 +138,7 @@
 
 <style>
   .table-scroll {
+    position: relative; /* containing block for the visually-hidden labels inside */
     overflow-x: auto;
     border: var(--border);
     border-radius: var(--radius-panel);
@@ -165,6 +176,30 @@
 
   tbody tr:last-child td {
     border-bottom: 0;
+  }
+
+  .view-jobs {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    color: var(--accent-text);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .view-jobs:hover {
+    text-decoration: underline;
+  }
+
+  .view-jobs:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 639px) {
+    .view-jobs {
+      min-height: var(--ctl-touch);
+    }
   }
 
   .sort {
@@ -241,6 +276,7 @@
   .health-badge {
     display: inline-flex;
     align-items: center;
+    gap: var(--sp-1);
     min-height: var(--sp-5);
     padding: 0 var(--sp-2);
     border: 1px solid transparent;

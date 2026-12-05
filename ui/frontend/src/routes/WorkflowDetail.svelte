@@ -3,10 +3,12 @@
   import { jobsClient } from '../lib/client'
   import { toast } from '../lib/stores/toast.svelte'
   import Button from '../lib/components/Button.svelte'
+  import ReloadButton from '../lib/components/ReloadButton.svelte'
   import ConfirmDialog from '../lib/components/ConfirmDialog.svelte'
   import CopyButton from '../lib/components/CopyButton.svelte'
   import PageState from '../lib/components/PageState.svelte'
   import PageHeader from '../lib/components/PageHeader.svelte'
+  import StaleChip from '../lib/components/StaleChip.svelte'
   import StatusBadge from '../lib/components/StatusBadge.svelte'
   import { failureLine, friendlyError, stripCode, WORKFLOW } from '../lib/loadError'
   import { formatTitle, notFoundTitle, setDocumentTitle, shortId } from '../lib/pageTitle'
@@ -48,6 +50,9 @@
   let truncated = $derived(workflowRes.data?.truncated ?? false)
   let notFound = $derived(!!workflowRes.data && !workflowRes.data.root)
   let failure = $derived(workflowRes.error && !workflowRes.data ? { line: failureLine(workflowRes.error, WORKFLOW), detail: friendlyError(workflowRes.error, WORKFLOW).detail } : null)
+  // A poll that fails AFTER a good load keeps the last good read on screen and says so in the header
+  // (the same strip as the job page); a first load that fails is the failed-load page below.
+  let refreshFailed = $derived(!!workflowRes.data?.root && workflowRes.error !== null)
   let confirming = $state(false)
   let deleting = $state(false)
   let failedOnly = $state(false)
@@ -108,6 +113,11 @@
     {#snippet after()}
       {#if root}<StatusBadge status={root.status} size="md" />{/if}
     {/snippet}
+    {#snippet status()}
+      {#if refreshFailed}
+        <StaleChip testid="workflow-stale" since={workflowRes.lastUpdated} onReload={() => workflowRes.refresh({ restart: true })} />
+      {/if}
+    {/snippet}
     {#snippet meta()}
       {#if root}
         <div class="root-line">
@@ -128,7 +138,8 @@
     {/snippet}
   </PageHeader>
 
-  {#if workflowRes.loading}
+  <!-- A reload of the failed page keeps the failed page (its Reload button says "Reloading…"); the skeleton is for a first load. -->
+  {#if workflowRes.loading && !failure}
     <div class="skeleton chart-skeleton" role="status" aria-label="Loading workflow"></div>
   {:else if notFound}
     <PageState icon="search" kind="missing" line="No workflow has this id. It may have been deleted, or the link is wrong.">
@@ -136,7 +147,7 @@
     </PageState>
   {:else if failure}
     <PageState icon="alert" kind="failed" line={failure.line}>
-      <Button variant="primary" size="sm" touch onclick={() => void workflowRes.refresh({ restart: true, foreground: true })}>Reload</Button>
+      <ReloadButton onReload={() => workflowRes.refresh({ restart: true, foreground: true })} />
       {#if failure.detail}
         <details class="error-details"><summary>Details</summary><pre>{failure.detail}</pre></details>
       {/if}
@@ -165,6 +176,8 @@
 <style>
   .workflow-detail {
     display: grid;
+    /* One explicit column: a wide child (a table, the timeline) scrolls inside itself instead of stretching the page. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-4);
     max-width: none;
     min-width: 0;

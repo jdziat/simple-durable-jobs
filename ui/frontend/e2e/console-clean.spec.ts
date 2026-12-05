@@ -34,6 +34,9 @@ const ROUTES: [string, string][] = [
   ['workflows malformed query', '/#/workflows?status=nope&page=-4&sort=up'],
 ]
 
+/** A route's own loading placeholders: skeleton rows and cards, and anything labelled "Loading ...". */
+const LOADING = '[aria-label^="Loading"], tr.skeleton-row, .skeleton-card, .sk-cell, .skeleton-block'
+
 function watch(page: Page) {
   const problems: string[] = []
   page.on('console', (m) => {
@@ -54,7 +57,8 @@ test.describe('Console and network stay clean', () => {
       await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
       // Long enough for the first poll and the live stream's grace to pass.
       await expect(page.getByTestId('live-toggle')).toHaveAttribute('data-mode', 'live', { timeout: 10_000 })
-      await page.waitForTimeout(500)
+      // The first stats answer is the other first-load request: wait for it by its visible effect, not for a duration.
+      await expect(page.getByTestId('shell-status')).toBeVisible({ timeout: 10_000 })
       expect(problems).toEqual([])
     })
   }
@@ -62,9 +66,13 @@ test.describe('Console and network stay clean', () => {
   test('walking every route in one session stays clean', async ({ page }) => {
     const problems = watch(page)
     await page.goto('/#/')
-    for (const [, path] of ROUTES) {
-      await page.goto(path.replace('/#', '/#'))
-      await page.waitForTimeout(250)
+    for (const [name, path] of ROUTES) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1 }), name).toHaveCount(1)
+      // The route's resource-ready marker: no loading placeholder left and the status strip answered. (networkidle never
+      // fires here: the WatchEvents stream is open for the life of the page.)
+      await expect(page.locator(LOADING), name).toHaveCount(0, { timeout: 10_000 })
+      await expect(page.getByTestId('shell-status'), name).toBeVisible({ timeout: 10_000 })
     }
     expect(problems).toEqual([])
   })

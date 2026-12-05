@@ -105,6 +105,10 @@
   }
 
   .link {
+    /* A 24px-tall pointer target (WCAG 2.5.8) without changing how the value reads. */
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
     color: var(--accent-text);
     text-decoration: none;
   }

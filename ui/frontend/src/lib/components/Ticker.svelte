@@ -24,15 +24,19 @@
   // heartbeat and the "Stale 8s" chip can never disagree about whether the data is stale.
   let stale = $derived(!connecting && isStale({ error: statsError.value !== null, lastUpdated: lastUpdated.value }, now))
   let paused = $derived(liveEvents.paused)
-  let heartbeatText = $derived(paused ? `lists frozen at ${absolute(liveEvents.pausedAt)}` : stale && lastUpdated.value > 0 ? '' : lastUpdated.value > 0 ? `${stale ? 'last update' : 'updated'} ${formatAge(Math.max(0, ageMs))} ago` : connecting ? 'connecting' : 'no data yet')
+  // Stale keeps ONE short word: a red dot with no words beside it asks the reader to guess. (The age lives in
+  // the status strip's "Stale 8s" chip, so the heartbeat does not repeat it.) This line is about STATS freshness;
+  // the Live toggle beside it is about the event STREAM, and neither borrows the other's words.
+  let heartbeatText = $derived(paused ? `lists frozen at ${absolute(liveEvents.pausedAt)}` : stale && lastUpdated.value > 0 ? 'stale' : lastUpdated.value > 0 ? `updated ${formatAge(Math.max(0, ageMs))} ago` : connecting ? 'connecting' : 'no data yet')
   let liveMode = $derived(liveEvents.mode)
   // The visible word names the state; the accessible name STARTS with that exact
   // word (WCAG 2.5.3) and then says what a click does. The name changes with the
   // state, so there is no aria-pressed: a pressed state plus a changing name would
   // be announced twice.
+  // The toggle names the STREAM's state only. "Connecting" is the stats answer still pending (the heartbeat's
+  // word): a stream that is live while the first stats have not arrived says Live.
   let liveWord = $derived(
-    connecting && liveMode !== 'paused' ? 'Connecting'
-      : liveMode === 'live' ? 'Live'
+    liveMode === 'live' ? 'Live'
       : liveMode === 'polling' ? `Polling ${POLL_INTERVAL_MS / 1000}s`
         : liveMode === 'paused' ? 'Lists paused'
           : 'Reconnecting',
@@ -52,7 +56,7 @@
   let compactAge = $derived(
     paused ? 'frozen'
       : connecting ? '…'
-      : stale && lastUpdated.value > 0 ? ''
+      : stale && lastUpdated.value > 0 ? 'stale'
       : lastUpdated.value === 0 ? '\u2013'
         : liveMode === 'live' ? formatAge(ageMs)
           : `last ${formatAge(Math.max(ageMs, 1000))}`,
@@ -128,7 +132,7 @@
     <!-- Says what it is in words (Compact / Comfortable); the px figures live in the tooltip. -->
     <button class="icon-button density-toggle" type="button" onclick={toggleDensity} title={densityHint} aria-label={densityLabel}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons.rows} /></svg>
-      <span aria-hidden="true">{densityWord}</span>
+      <span class="density-word" aria-hidden="true">{densityWord}</span>
     </button>
     <span class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-testid="live-announcer">{announcement}</span>
     <button class="icon-button theme-toggle" type="button" onclick={toggleTheme} title="Toggle theme" aria-label="Toggle theme">
@@ -163,22 +167,18 @@
     min-width: 0;
   }
 
-  /* The left group gives way before it can run under the status strip or the controls. */
-  .ticker-left {
-    flex: 0 1 auto;
-    overflow: hidden;
-  }
-
+  /* Three slots, each with its own room: the left group and the controls keep the width they need (neither
+     can be squeezed or clipped), and the status strip takes whatever is left. What gives way, in order, is
+     decided by the width tiers below, never by a box overflowing its neighbour. */
+  .ticker-left,
   .ticker-right {
     flex: 0 0 auto;
   }
 
-  :global(.shell-status) {
-    flex: 0 1 auto;
-  }
+  /* (The status strip sizes itself: ShellStatus.svelte gives it `flex: 1 1 0` as a size container.) */
 
-  /* While frozen the heartbeat reads "lists frozen at HH:MM:SS", the longest text on the bar:
-     below this width the clock and the heartbeat line go, so the strip and the controls keep their room. */
+  /* While frozen the heartbeat reads "lists frozen at HH:MM:SS", the longest text on the bar: the clock and
+     the heartbeat line go, so the strip and the controls keep their room. */
   @media (min-width: 768px) and (max-width: 1599px) {
     .ticker.paused .clock,
     .ticker.paused .heartbeat-line {
@@ -393,6 +393,58 @@
     color: var(--fg-secondary);
   }
 
+  /* Width tiers for the bar (the strip's own container query then picks long chips, short chips or no rate chip
+     from what is left): below 1440 the local clock goes (the heartbeat is the freshness cue; the clock is only
+     context); below 1280 the density control keeps its icon and its word returns at 1280; below 1024 the
+     wordmark becomes its mark, the heartbeat text gives way to the compact age (as on a phone) and the
+     decorative shortcut chip goes. */
+  @media (min-width: 768px) and (max-width: 1439px) {
+    .clock {
+      display: none;
+    }
+  }
+
+  @media (min-width: 768px) and (max-width: 1279px) {
+    .density-toggle .density-word {
+      display: none;
+    }
+
+    .density-toggle {
+      padding: 0;
+    }
+  }
+
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .cmd-chip {
+      display: none;
+    }
+
+    .app-full {
+      display: none;
+    }
+
+    .app-mark {
+      display: inline;
+      letter-spacing: var(--tracking-caps);
+    }
+
+    .heartbeat-line {
+      display: none;
+    }
+
+    .heartbeat > .heartbeat-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+    }
+
+    .heartbeat-age {
+      display: inline;
+    }
+  }
+
   /* Narrow bar: the status chips keep their words and wrap to their own row.
      What goes first is the clock, the version, the env pill and the density
      control, then the wordmark degrades to its two-letter mark. */
@@ -459,6 +511,40 @@
     /* The line is gone at this width; the age keeps freshness a number, not only a dot. */
     .heartbeat-age {
       display: inline;
+    }
+  }
+  /* Under 640px the bar is ONE row: wordmark and heartbeat on the left, the strip (a single summary chip when
+     there are several problems) in the middle, and the Live dot and theme button on the right. Fixed chrome is
+     this row plus the bottom tab bar, under 150px in all. */
+  @media (max-width: 639px) {
+    .ticker {
+      flex-wrap: nowrap;
+      min-height: calc(var(--ctl-touch) + var(--sp-2));
+      row-gap: 0;
+    }
+
+    .ticker-left {
+      flex: 0 0 auto;
+    }
+
+    :global(.shell-status) {
+      order: 0;
+      flex: 1 1 0;
+      min-width: 0;
+      flex-wrap: nowrap;
+      justify-content: flex-end;
+      overflow: visible;
+    }
+
+    .live-toggle {
+      min-width: var(--ctl-touch);
+      width: var(--ctl-touch);
+      padding: 0;
+      justify-content: center;
+    }
+
+    .live-word {
+      display: none;
     }
   }
 </style>

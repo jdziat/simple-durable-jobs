@@ -84,6 +84,7 @@ test.describe('Workflows: filter and order', () => {
     await page.getByRole('searchbox', { name: 'Search workflows' }).fill('two')
     await expect(cards(page)).toHaveCount(1)
     await expect(page).toHaveURL(/#\/workflows\?q=two&sort=newest$/)
+    // A negative: search and sort are local, so no read follows them; 500ms covers a debounce (the search is 250ms).
     await page.waitForTimeout(500)
     expect(reads.count).toBe(0)
     await page.reload()
@@ -254,6 +255,7 @@ test.describe('Workflows: paging and states', () => {
     await page.getByTestId('live-toggle').click()
     await expect(page.getByTestId('frozen-notice')).toBeVisible()
     const reads = countRpc(page, 'ListWorkflows')
+    // A negative: no read while frozen, over a window long enough for an event-driven refresh (see the Queues test).
     await page.waitForTimeout(1500)
     expect(reads.count).toBe(0)
   })

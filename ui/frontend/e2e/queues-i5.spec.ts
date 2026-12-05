@@ -70,7 +70,7 @@ test.describe('Queues: rows', () => {
 
   test('columns: name with a state, counts, failure rate, oldest pending, Mix, total, actions', async ({ page }) => {
     await open(page)
-    await expect(page.locator('.queues-table thead th')).toHaveText(['Queue', 'Open work', 'Pending', 'Running', 'Failed', 'Failure rate', 'Oldest pending', 'Mix', 'Total', 'Actions'])
+    await expect(page.locator('.queues-table thead th')).toHaveText(['Queue', 'Open work', 'Pending', 'Running', 'Paused jobs', 'Failed', 'Fail rate · lifetime', 'Oldest pending', 'MixKey[\\s\\S]*', 'Total', 'Actions'].map((label) => new RegExp(`^${label}\\s*$`)))
     await expect(row(page, 'default').locator('.queue-name')).toContainText('active')
   })
 
@@ -184,8 +184,9 @@ test.describe('Queues: figures say what they are', () => {
 test.describe('Queues: the Mix key', () => {
   test('lists every status with its swatch, and names the failed pattern in words', async ({ page }) => {
     await open(page)
-    const key = page.locator('details.mix-key')
-    await expect(key.locator('summary')).toHaveText('Mix key')
+    // I6: the key sits in the Mix column header on a desktop (its summary reads "Key", right beside the word it explains).
+    const key = page.locator('.queues-table thead th details.mix-key')
+    await expect(key.locator('summary')).toHaveText('Key')
     await key.locator('summary').click()
     const items = await key.locator('li').evaluateAll((els) => els.map((e) => e.textContent!.replace(/\s+/g, ' ').trim()))
     expect(items).toEqual(['failed hatched', 'retrying', 'running', 'pending', 'waiting', 'paused', 'cancelled', 'completed'])
@@ -212,8 +213,11 @@ test.describe('Queues: actions', () => {
     await expect(menu.getByRole('menuitem')).toHaveText([/^Retry failed \(\d+\)$/, 'Purge failed', 'Purge completed'])
     const danger = await token(page, '--sig-danger')
     expect(await r.locator('.btn-purge').evaluate((e) => getComputedStyle(e).color)).toBe(danger)
-    expect(await r.locator('.btn-purge-secondary').evaluate((e) => getComputedStyle(e).color)).toBe(danger)
-    expect(await r.locator('.btn-retry-failed').evaluate((e) => getComputedStyle(e).color)).not.toBe(danger)
+    // I6: only Purge failed is danger; Purge completed removes finished, successful work and is drawn neutral.
+    const neutral = await token(page, '--fg-primary')
+    expect(await r.locator('.btn-purge-secondary').evaluate((e) => getComputedStyle(e).color)).toBe(neutral)
+    expect(await r.locator('.btn-retry-failed').evaluate((e) => getComputedStyle(e).color)).toBe(neutral)
+    expect(neutral).not.toBe(danger)
   })
 
   test('the menu is keyboard reachable: opens on Enter, arrows move, Escape closes and returns focus', async ({ page }) => {
@@ -360,7 +364,7 @@ test.describe('Queues: actions', () => {
 test.describe('Queues: URL, filter, sort', () => {
   test('a header click sorts, flips, and writes the URL; reload keeps it', async ({ page }) => {
     await open(page)
-    const failedHeader = page.locator('.queues-table thead th', { hasText: 'Failed' })
+    const failedHeader = page.locator('.queues-table thead th', { has: page.getByRole('button', { name: 'Failed', exact: true }) })
     await failedHeader.getByRole('button').click()
     await expect(failedHeader).toHaveAttribute('aria-sort', 'descending')
     await expect(page).toHaveURL(/#\/queues\?sort=failed%3Adesc$/)
@@ -368,7 +372,7 @@ test.describe('Queues: URL, filter, sort', () => {
     await expect(failedHeader).toHaveAttribute('aria-sort', 'ascending')
     await expect(page.locator('.queues-table tbody tr').first()).toContainText('emails')
     await page.reload()
-    await expect(page.locator('.queues-table thead th', { hasText: 'Failed' })).toHaveAttribute('aria-sort', 'ascending')
+    await expect(page.locator('.queues-table thead th', { has: page.getByRole('button', { name: 'Failed', exact: true }) })).toHaveAttribute('aria-sort', 'ascending')
   })
 
   test('the filter is the URL, survives reload, and a filter with no match offers Clear', async ({ page }) => {
@@ -438,6 +442,8 @@ test.describe('Queues: states', () => {
     await page.getByTestId('live-toggle').click()
     await expect(page.getByTestId('frozen-notice')).toBeVisible()
     const reads = countRpc(page, 'ListQueues')
+    // A negative: frozen means no read over a window that would have held an event-driven refresh (settle is 2.2s after a
+    // change, events arrive in well under 1.5s), so a duration is the only thing to wait for.
     await page.waitForTimeout(1500)
     expect(reads.count).toBe(0)
   })
@@ -469,7 +475,7 @@ test.describe('Queues at 375', () => {
   test('the card carries counts, rate, oldest pending, Mix and one primary action', async ({ page }) => {
     await open(page)
     const card = page.locator('.cards .card', { hasText: 'default' })
-    await expect(card.locator('dt')).toHaveText(['Open work', 'Pending', 'Running', 'Failed', 'Failure rate', 'Oldest pending'])
+    await expect(card.locator('dt')).toHaveText(['Open work', 'Pending', 'Running', 'Paused jobs', 'Failed', 'Fail rate · lifetime', 'Oldest pending'])
     await expect(card.locator('.mix-bar')).toBeVisible()
     await expect(card.locator('.btn-pause-queue')).toHaveAccessibleName('Pause queue default')
     await expect(card.locator('.age-heat')).toContainText('ago')

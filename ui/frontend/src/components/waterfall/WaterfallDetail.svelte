@@ -10,7 +10,7 @@
   import { formatDuration, jobDurationMs } from '../../lib/waterfall/geometry'
   import type { Job, FanOut } from '../../lib/gen/jobs/v1/jobs_pb'
 
-  type Selection = { kind: 'job'; job: Job } | { kind: 'fanout'; fanOut: FanOut }
+  type Selection = { kind: 'job'; job: Job } | { kind: 'fanout'; fanOut: FanOut; status: string }
 
   let {
     selection,
@@ -46,9 +46,9 @@
         <h3>{job.type}</h3>
         <StatusBadge status={job.status} />
       {:else if selection.kind === 'fanout'}
-        <StatusGlyph status={selection.fanOut.status} size={14} />
+        <StatusGlyph status={selection.status} size={14} />
         <h3>Fan-out: {selection.fanOut.strategy}</h3>
-        <StatusBadge status={selection.fanOut.status} />
+        <StatusBadge status={selection.status} />
       {/if}
     </div>
     <div class="detail-actions">

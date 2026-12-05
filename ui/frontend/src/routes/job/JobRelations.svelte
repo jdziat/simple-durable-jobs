@@ -4,7 +4,7 @@
 
   let { relations }: { relations: Relations } = $props()
 
-  let any = $derived(!!(relations.parent || relations.root || relations.fanOutChild || relations.ownFanOuts.length > 0 || relations.workflow || relations.similarFailed))
+  let any = $derived(!!(relations.parent || relations.root || relations.fanOutChild || relations.ownFanOuts.length > 0 || relations.workflow))
 </script>
 
 <!-- Only what is not already on the page: the queue and tenant are in Metadata, the id is in the header. -->
@@ -26,12 +26,6 @@
       {/each}
       {#if relations.workflow}
         <li><span class="label">Workflow</span><a href={relations.workflow.href}>{relations.workflow.label}</a></li>
-      {/if}
-      {#if relations.similarFailed}
-        <li>
-          <span class="label">Same type</span>
-          <a class="similar" href={relations.similarFailed.href}>{relations.similarFailed.label}</a>
-        </li>
       {/if}
     </ul>
   </section>

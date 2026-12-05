@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from '../../lib/components/Button.svelte'
   import EmptyState from '../../lib/components/EmptyState.svelte'
+  import { ageRuleFor } from '../../lib/ageHeat'
   import type { JobsSortKey } from '../../lib/jobsQuery'
   import type { JobsPageController } from './jobsPage.svelte'
   import { friendlyError } from '../../lib/loadError'
@@ -9,7 +10,7 @@
 
   let { page, narrow }: { page: JobsPageController; narrow: boolean } = $props()
 
-  type Col = { label: string; sort?: JobsSortKey; align?: 'right'; cls?: string }
+  type Col = { label: string; sort?: JobsSortKey; align?: 'right'; cls?: string; title?: string }
   const columns: Col[] = [
     { label: 'Job', sort: 'type', cls: 'job' },
     { label: 'Queue', sort: 'queue' },
@@ -17,7 +18,8 @@
     { label: 'Attempts', sort: 'attempt', align: 'right' },
     // Duration is computed (no single DB column), so it cannot be sorted server-side.
     { label: 'Duration', align: 'right' },
-    { label: 'Age', sort: 'createdAt' },
+    // Age is coloured by status: the thresholds are said here, once, instead of in a side popover.
+    { label: 'Age', sort: 'createdAt', title: `Age sorts by created time. Pending: ${ageRuleFor('pending').note} Running: ${ageRuleFor('running').note} Finished jobs are not coloured.` },
   ]
 
   let filter = $derived(page.filter)
@@ -99,6 +101,7 @@
               scope="col"
               class:right={column.align === 'right'}
               class={column.cls}
+              title={column.title}
               aria-sort={ariaSort(column.sort)}
             >
               {#if column.sort}
@@ -143,6 +146,9 @@
 
 <style>
   .table-scroll {
+    /* A containing block for the absolutely positioned visually-hidden labels inside the rows: without one they sit
+       at the table's far edge, outside this scroll box, and widen the whole page (110px at 768px). */
+    position: relative;
     overflow-x: auto;
     border: var(--border);
     border-radius: var(--radius-panel);

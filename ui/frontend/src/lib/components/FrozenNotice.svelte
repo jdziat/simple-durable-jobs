@@ -32,7 +32,7 @@
     border-radius: var(--radius-input);
     background: color-mix(in srgb, var(--sig-warn) 12%, var(--bg-base));
     color: var(--fg-primary);
-    font-size: var(--fs-label);
+    font-size: var(--fs-body);
   }
 
   .frozen-text {
@@ -49,8 +49,11 @@
     text-overflow: ellipsis;
   }
 
+  /* The sentence is the point of the notice: full-strength text at the body size, on a tint the contrast gate
+     measures (check:contrast, "frozen notice text on its tinted fill"). */
   .frozen-detail {
-    color: var(--fg-secondary);
+    color: var(--fg-primary);
+    font-size: var(--fs-body);
   }
 
   .frozen-resume {
@@ -59,10 +62,6 @@
     min-height: var(--ctl-touch);
     margin: 0;
     padding: 0 var(--sp-4);
-    border-top: 0;
-    border-bottom: 0;
-    border-right: 0;
-    border-radius: 0;
     border: var(--border-strong);
     border-radius: var(--radius-input);
     background: var(--bg-raised);

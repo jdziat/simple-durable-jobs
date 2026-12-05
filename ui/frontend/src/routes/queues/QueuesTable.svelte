@@ -8,17 +8,21 @@
     ariaSortFor,
     mixLabel,
     OPEN_WORK_NOTE,
+    PAUSED_JOBS_NOTE,
+    openWorkParts,
     pausedBacklogGrowing,
     queueBacklog,
     rateFraction,
     mixSegments,
     queueJobsHref,
+    queueRateLevel,
     rateText,
     type QueueRow,
     type QueueSortKey,
   } from '../../lib/queuesModel'
   import { failureRateTitle } from '../../lib/statusStrip'
   import { shouldOpenRow } from '../jobs/rowClick'
+  import MixKey from './MixKey.svelte'
   import QueueActions from './QueueActions.svelte'
   import type { QueuesPage } from './queuesPage.svelte'
 
@@ -30,9 +34,10 @@
     { label: 'Open work', sort: 'backlog', align: 'right', title: OPEN_WORK_NOTE },
     { label: 'Pending', sort: 'pending', align: 'right' },
     { label: 'Running', sort: 'running', align: 'right' },
+    { label: 'Paused jobs', sort: 'paused', align: 'right', title: PAUSED_JOBS_NOTE },
     { label: 'Failed', sort: 'failed', align: 'right' },
-    { label: 'Failure rate', sort: 'rate', align: 'right', title: 'Lifetime failed / total finished jobs (completed + failed + cancelled)' },
-    { label: 'Oldest pending', sort: 'oldest', align: 'right' },
+    { label: 'Fail rate · lifetime', sort: 'rate', align: 'right', title: 'Lifetime failed / (completed + failed + cancelled) for this queue. Under 1% is neutral, 1% to under 5% amber, 5% and over red.' },
+    { label: 'Oldest pending', sort: 'oldest', align: 'right', title: 'Age of the oldest claimable pending job in this queue (paused queues included here). The status bar and the Dashboard leave paused queues out of their one figure.' },
     { label: 'Mix' },
     { label: 'Total', sort: 'total', align: 'right' },
     { label: 'Actions', align: 'right' },
@@ -86,11 +91,12 @@
             {@render state(queue)}
           </div>
           <dl>
-            <div><dt title={OPEN_WORK_NOTE}>Open work</dt><dd><span class="num count" data-col="backlog">{queueBacklog(queue).toLocaleString('en-US')}</span></dd></div>
+            <div><dt title={OPEN_WORK_NOTE}>Open work</dt><dd><span class="num count" data-col="backlog" title={openWorkParts(queue)}>{queueBacklog(queue).toLocaleString('en-US')}</span></dd></div>
             <div><dt>Pending</dt><dd>{@render count(queue.pending, 'pending', queueJobsHref(queue.name, 'pending'))}</dd></div>
             <div><dt>Running</dt><dd>{@render count(queue.running, 'running', queueJobsHref(queue.name, 'running'))}</dd></div>
+            <div><dt title={PAUSED_JOBS_NOTE}>Paused jobs</dt><dd>{@render count(queue.paused, 'paused', queueJobsHref(queue.name, 'paused'))}</dd></div>
             <div><dt>Failed</dt><dd>{@render count(queue.failed, 'failed', queueJobsHref(queue.name, 'failed'), true)}</dd></div>
-            <div><dt>Failure rate</dt><dd class="mono" title={failureRateTitle(queue.failed, queue.failed + queue.completed + queue.cancelled)}>{rateText(queue)}{#if rateFraction(queue)} <span class="fraction">{rateFraction(queue)}</span>{/if}</dd></div>
+            <div><dt>Fail rate · lifetime</dt><dd class="mono rate" data-level={queueRateLevel(queue)} title={failureRateTitle(queue.failed, queue.failed + queue.completed + queue.cancelled)}><span class="pct">{rateText(queue)}</span>{#if rateFraction(queue)} <span class="fraction">{rateFraction(queue)}</span>{/if}</dd></div>
             <div class="wide"><dt>Oldest pending</dt><dd>{@render age(queue)}</dd></div>
           </dl>
           <StatusMix segments={mixSegments(queue)} label={mixLabel(queue)} />
@@ -113,7 +119,7 @@
                   <span class="sort-caret" aria-hidden="true">{caret(key)}</span>
                 </button>
               {:else}
-                {column.label}
+                {column.label}{#if column.label === 'Mix'}<MixKey inline />{/if}
               {/if}
             </th>
           {/each}
@@ -137,11 +143,12 @@
                   {@render state(queue)}
                 </span>
               </td>
-              <td class="right"><span class="num count" class:zero={queueBacklog(queue) === 0} data-col="backlog">{queueBacklog(queue).toLocaleString('en-US')}</span></td>
+              <td class="right"><span class="num count" class:zero={queueBacklog(queue) === 0} data-col="backlog" title={openWorkParts(queue)}>{queueBacklog(queue).toLocaleString('en-US')}</span></td>
               <td class="right">{@render count(queue.pending, 'pending', queueJobsHref(queue.name, 'pending'))}</td>
               <td class="right">{@render count(queue.running, 'running', queueJobsHref(queue.name, 'running'))}</td>
+              <td class="right">{@render count(queue.paused, 'paused', queueJobsHref(queue.name, 'paused'))}</td>
               <td class="right">{@render count(queue.failed, 'failed', queueJobsHref(queue.name, 'failed'), true)}</td>
-              <td class="right mono rate" class:zero={queue.failed === 0} title={failureRateTitle(queue.failed, queue.failed + queue.completed + queue.cancelled)}>{rateText(queue)}{#if rateFraction(queue)}<span class="fraction">{rateFraction(queue)}</span>{/if}</td>
+              <td class="right mono rate" class:zero={queue.failed === 0} data-level={queueRateLevel(queue)} title={failureRateTitle(queue.failed, queue.failed + queue.completed + queue.cancelled)}>{rateText(queue)}{#if rateFraction(queue)}<span class="fraction">{rateFraction(queue)}</span>{/if}</td>
               <td class="right">{@render age(queue)}</td>
               <td class="mix-cell"><StatusMix segments={mixSegments(queue)} label={mixLabel(queue)} /></td>
               <td class="right"><span class="num count total" data-col="total">{queue.total.toLocaleString('en-US')}</span></td>
@@ -156,6 +163,7 @@
 
 <style>
   .table-scroll {
+    position: relative; /* containing block for the visually-hidden labels inside */
     overflow-x: auto;
     border: var(--border);
     border-radius: var(--radius-panel);
@@ -172,7 +180,7 @@
 
   th {
     height: 36px;
-    padding: 0 var(--sp-3);
+    padding: 0 var(--sp-2);
     border-bottom: var(--border);
     color: var(--fg-secondary);
     font-size: var(--fs-micro);
@@ -183,9 +191,10 @@
     white-space: nowrap;
   }
 
+  /* Ten columns: a tighter cell so a paused row (its state words wrap under the name) still fits at 1280. */
   td {
     height: 48px;
-    padding: 0 var(--sp-3);
+    padding: 0 var(--sp-2);
     border-bottom: var(--border);
     vertical-align: middle;
   }
@@ -244,10 +253,20 @@
     box-shadow: inset 3px 0 0 var(--sig-danger);
   }
 
+  /* The state words (a "Queue paused" badge and "backlog growing") wrap under the name instead of widening the
+     column: a paused row used to make the table 23px wider than its box at 1280px, so it scrolled sideways. */
   .queue-name {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--sp-2);
+    gap: var(--sp-1) var(--sp-2);
+  }
+
+  .queue-link,
+  a.count {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
   }
 
   .queue-link {
@@ -267,7 +286,6 @@
   }
 
   .growing {
-    white-space: nowrap;
     color: var(--sig-warn);
     font-family: var(--font-mono);
     font-size: var(--fs-label);
@@ -319,6 +337,15 @@
     white-space: nowrap;
   }
 
+  /* The rate wears its severity (the thresholds are statusStrip's FAIL_RATE_*): neutral under 1%, amber, red. */
+  .rate[data-level='warn'] {
+    color: var(--sig-warn);
+  }
+
+  .rate[data-level='danger'] {
+    color: var(--sig-danger);
+  }
+
   /* The denominator, in words you do not have to hover for: smaller and quieter, under the percentage. */
   .fraction {
     display: block;
@@ -327,7 +354,7 @@
   }
 
   dd .fraction {
-    display: inline;
+    display: block;
     margin-left: var(--sp-1);
   }
 

@@ -43,12 +43,12 @@ test.describe('Queues Page', () => {
     const rows = page.locator('.queues-table tbody tr')
     await expect(rows).toHaveCount(2)
 
-    // .num is deliberately limited to numeric count cells (backlog, pending, running, failed, total); the failure
+    // .num is deliberately limited to numeric count cells (open work, pending, running, paused jobs, failed, total); the failure
     // rate, backlog-age and mix cells are not .num. The other statuses are in the Mix tooltip and the footer.
     const firstRow = rows.first()
     const cells = firstRow.locator('.num')
     const cellCount = await cells.count()
-    expect(cellCount).toBe(5)
+    expect(cellCount).toBe(6)
   })
 
   test('shows honest queue telemetry columns', async ({ page }) => {
@@ -153,8 +153,8 @@ test.describe('Queues Page', () => {
 
   test('queue rows keep stable count cell contract', async ({ page }) => {
     const rows = page.locator('.queues-table tbody tr')
-    await expect(rows.first().locator('.num')).toHaveCount(5)
-    await expect(rows.nth(1).locator('.num')).toHaveCount(5)
+    await expect(rows.first().locator('.num')).toHaveCount(6)
+    await expect(rows.nth(1).locator('.num')).toHaveCount(6)
   })
 
   test('queue status badge is absent before pause', async ({ page }) => {

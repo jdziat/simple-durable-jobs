@@ -298,6 +298,22 @@ export function similarLabel(type: string, count: number | null): string {
   return count === null ? `Failed ${type} jobs` : `Failed ${type} jobs (${count.toLocaleString()})`
 }
 
+/**
+ * The "same type" pivot under the Last Error card. A count of zero is not a destination: a link to an empty
+ * list is a dead end, so it is plain words ("No other failed X jobs"). The count includes this job when it is
+ * itself failed, so "1" on a failed job also means no other. An unknown count (never loaded) still links.
+ */
+export function similarView(
+  type: string,
+  count: number | null,
+  thisJobFailed: boolean,
+): { kind: 'link'; label: string; href: string } | { kind: 'none'; text: string } | null {
+  if (!type) return null
+  const others = count === null ? null : Math.max(0, count - (thisJobFailed ? 1 : 0))
+  if (others === 0) return { kind: 'none', text: `No other failed ${type} jobs` }
+  return { kind: 'link', label: similarLabel(type, count), href: similarFailedHref(type) }
+}
+
 export function isFailedChild(job: Pick<WorkflowChild, 'status' | 'deadLetteredAt'>): boolean {
   return job.status === 'failed' || !!job.deadLetteredAt
 }
@@ -357,7 +373,9 @@ export type JobViewKind = 'loading' | 'missing' | 'failed' | 'ready'
  * good page (it is shown, flagged `stale`). Only a failure with nothing to show is the failed page.
  */
 export function jobViewState(i: { loading: boolean; notFound: boolean; hasError: boolean; hasJob: boolean }): { kind: JobViewKind; stale: boolean } {
-  if (i.loading) return { kind: 'loading', stale: false }
+  // A reload of the failed page keeps the failed page (its Reload button says "Reloading…"); the skeleton is for
+  // a first load, when there is nothing yet to be failed about.
+  if (i.loading && !(i.hasError && !i.hasJob && !i.notFound)) return { kind: 'loading', stale: false }
   if (i.notFound) return { kind: 'missing', stale: false }
   if (i.hasJob) return { kind: 'ready', stale: i.hasError }
   if (i.hasError) return { kind: 'failed', stale: false }

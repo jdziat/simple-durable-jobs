@@ -93,10 +93,8 @@ export function createDashboardPage() {
   }
 
   /** Reload everything the page shows (the failed-load page and the stale strip both call this). */
-  function reloadAll() {
-    void reloadStats()
-    void historyRes.refresh({ restart: true })
-    void failuresRes.refresh({ restart: true })
+  function reloadAll(): Promise<unknown> {
+    return Promise.allSettled([reloadStats(), historyRes.refresh({ restart: true }), failuresRes.refresh({ restart: true })])
   }
 
   /** Start polling and subscribe to events; returns the cleanup. */

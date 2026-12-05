@@ -11,7 +11,7 @@
   import StaleChip from '../lib/components/StaleChip.svelte'
   import { QUEUES } from '../lib/loadError'
   import { loadFailedTitle, setDocumentTitle, titleForPath } from '../lib/pageTitle'
-  import { OPEN_WORK_NOTE, purgeScope, retryConfirmCopy, sortSelect } from '../lib/queuesModel'
+  import { OPEN_WORK_NOTE, PAUSED_JOBS_NOTE, purgeScope, queueBacklog, retryConfirmCopy, sortSelect } from '../lib/queuesModel'
   import MixKey from './queues/MixKey.svelte'
   import QueuesTable from './queues/QueuesTable.svelte'
   import { createQueuesPage } from './queues/queuesPage.svelte'
@@ -24,7 +24,7 @@
   let failedFirstLoad = $derived(!page.hasData && page.error !== null)
   let totals = $derived(page.totals)
   let sort = $derived(sortSelect(page.view))
-  let openWork = $derived(totals.pending + totals.running + totals.paused + totals.retrying + totals.waiting)
+  let openWork = $derived(queueBacklog(totals))
 
   $effect(() => {
     setDocumentTitle(failedFirstLoad ? loadFailedTitle('queues') : titleForPath('/queues'))
@@ -46,13 +46,13 @@
   <PageHeader title="Queues">
     {#snippet status()}
       {#if page.refreshFailed}
-        <StaleChip testid="queues-stale" since={page.lastUpdated} onReload={() => void page.reload()} />
+        <StaleChip testid="queues-stale" since={page.lastUpdated} onReload={() => page.reload()} />
       {/if}
     {/snippet}
   </PageHeader>
 
   {#if failedFirstLoad}
-    <LoadFailure raw={page.error ?? ''} noun={QUEUES} onReload={() => void page.reload()} />
+    <LoadFailure raw={page.error ?? ''} noun={QUEUES} onReload={() => page.reload()} />
   {:else}
     <!-- No filters over nothing: until a queue exists there is nothing to filter, sort or read a key for. -->
     {#if !page.hasData || page.all.length > 0}
@@ -76,7 +76,8 @@
           onchange={(event) => page.pickSort((event.currentTarget as HTMLSelectElement).value)}
         />
       {/if}
-      <MixKey />
+      <!-- Wide: the key lives in the Mix column header. Phones have cards (no header), so it sits with the filters. -->
+      {#if narrow}<MixKey />{/if}
     </div>
     {/if}
 
@@ -103,7 +104,7 @@
         <span><span class="num" class:zero={totals.waiting === 0} use:deltaFlash={totals.waiting}>{totals.waiting}</span> waiting</span>
         <span><span class="num" use:deltaFlash={totals.completed}>{totals.completed}</span> completed</span>
         <span><span class="num" class:danger={totals.failed > 0} class:zero={totals.failed === 0} use:deltaFlash={totals.failed}>{totals.failed}</span> failed</span>
-        <span><span class="num" class:zero={totals.paused === 0} use:deltaFlash={totals.paused}>{totals.paused}</span> paused jobs</span>
+        <span title={PAUSED_JOBS_NOTE}><span class="num" class:zero={totals.paused === 0} use:deltaFlash={totals.paused}>{totals.paused}</span> paused jobs</span>
         <span><span class="num" class:zero={totals.cancelled === 0} use:deltaFlash={totals.cancelled}>{totals.cancelled}</span> cancelled</span>
         <span><span class="num total" use:deltaFlash={totals.total}>{totals.total}</span> total</span>
       </div>
@@ -142,6 +143,8 @@
 <style>
   .queues-page {
     display: grid;
+    /* One explicit column: a wide child (a table, the timeline) scrolls inside itself instead of stretching the page. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-4);
     min-width: 0;
   }
@@ -217,9 +220,25 @@
   }
 
   @media (max-width: 767px) {
-    .filters :global(.filter-input),
+    /* The name filter and the Mix key share one row; the sort select takes the next. */
+    .filters :global(.filter-input) {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+    }
+
     .filters :global(.sort-select) {
+      order: 3;
+      flex: 1 1 100%;
       width: 100%;
+    }
+
+    .filters :global(.filter-input) {
+      order: 1;
+    }
+
+    .filters :global(.mix-key) {
+      order: 2;
     }
 
     .filters :global(.field) {
