@@ -1,0 +1,42 @@
+# Review policy for nitpick. Read from the base branch, never from the pull
+# request under review, so changes here take effect once merged to main.
+
+models:
+  default:
+    provider: openrouter
+    model: z-ai/glm-5.3-flash
+    reasoning: low
+    timeout: 4m
+    fallback:
+      model: qwen/qwen3.8-27b
+  triage:
+    provider: openrouter
+    model: qwen/qwen3.8-27b
+    temperature: 0
+    reasoning: "off"
+
+review:
+  fail_on: error
+  approve:
+    enabled: true
+    residual:
+      enabled: true
+      max_severity: warning
+  min_severity: info
+  max_files: 150
+  concurrency: 4
+  ignore:
+    - "ui/frontend/dist/**"
+    - "ui/frontend/package-lock.json"
+    - "ui/gen/**"
+    - "**/go.sum"
+    - "benchmarks/baseline/**"
+    - "docs/static/images/**"
+    - "zz_coverage_gen_test.go"
+    - "ui/zz_coverage_gen_test.go"
+
+linters:
+  mode: auto
+  enabled: [golangci-lint, shellcheck, actionlint]
+  auto_detect: false
+  only_changed_lines: true
