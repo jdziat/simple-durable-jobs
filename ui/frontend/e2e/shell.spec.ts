@@ -242,7 +242,7 @@ test.describe('Shell status strip states', () => {
     const chip = page.getByTestId('shell-status').locator('[data-chip="no-workers"]')
     await expect(chip).toHaveText('No workers')
     await expect(chip).toHaveAttribute('href', '#/queues')
-    await expect(chip).toHaveAccessibleName(/No active workers, 3 pending and claimable\. Show queues/)
+    await expect(chip).toHaveAccessibleName(/No active workers, claimable work waiting \(3 pending total\)\. Show queues/)
     await expect(page.getByTestId('shell-status')).not.toContainText('All clear')
   })
 

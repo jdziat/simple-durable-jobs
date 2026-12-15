@@ -88,6 +88,8 @@ describe('worker health', () => {
     const strip = deriveStatusStrip(snap({ activeWorkers: 0, totalPending: 5, oldestPendingAt: OLD }), NOW, FRESH)
     expect(strip.state).toBe('attention')
     expect(strip.chips[0]).toMatchObject({ id: 'no-workers', tone: 'warn', label: 'No workers', short: 'No workers', href: '#/queues' })
+    expect(strip.chips[0].name).toContain('claimable work waiting (5 pending total)')
+    expect(strip.chips[0].name).not.toContain('5 pending and claimable')
   })
 
   test('a job enqueued a moment ago is within the grace: idle healthy workers have not polled yet', () => {

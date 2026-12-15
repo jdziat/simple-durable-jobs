@@ -149,7 +149,7 @@ function deriveChips(stats: StatsSnapshot, now: number, stale: boolean): StatusC
     const detail =
       stats.totalRunning > 0
         ? `${count(stats.totalRunning)} running with no active worker`
-        : `${count(stats.totalPending)} pending and claimable`
+        : `claimable work waiting (${count(stats.totalPending)} pending total)`
     chips.push({
       id: 'no-workers',
       tone: stats.totalRunning > 0 || ageLevel === 'danger' ? 'danger' : 'warn',

@@ -16,8 +16,9 @@ const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June',
 /** "weekday", "Monday", "Monday to Friday", "Monday, Wednesday and Friday"; null when the field is not a plain list of days. */
 function daysOfWeek(field: string): string | null {
   if (field === '1-5') return 'weekday'
-  if (field === '0,6' || field === '6,0' || field === '6,7') return 'weekend day'
+  if (field === '0-7') return 'day'
   const days: number[] = []
+  const seen = new Set<number>()
   const parts = field.split(',')
   for (const part of parts) {
     const range = part.match(/^([0-7])-([0-7])$/)
@@ -26,8 +27,13 @@ function daysOfWeek(field: string): string | null {
       return `${DAY_NAMES[Number(range[1])]} to ${DAY_NAMES[Number(range[2])]}`
     }
     if (!/^[0-7]$/.test(part)) return null
-    days.push(Number(part))
+    const day = Number(part) % 7
+    if (!seen.has(day)) {
+      seen.add(day)
+      days.push(day)
+    }
   }
+  if (days.length === 2 && seen.has(0) && seen.has(6)) return 'weekend day'
   const names = days.map((d) => DAY_NAMES[d])
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }

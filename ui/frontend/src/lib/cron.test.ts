@@ -21,6 +21,11 @@ describe('cronToProse', () => {
     expect(cronToProse('0 12 * * 2-4')).toBe('every Tuesday to Thursday at noon')
     expect(cronToProse('0 4 * * 0')).toBe('every Sunday at 4 AM')
     expect(cronToProse('0 4 * * 7')).toBe('every Sunday at 4 AM')
+    expect(cronToProse('0 4 * * 0,7')).toBe('every Sunday at 4 AM')
+    expect(cronToProse('0 4 * * 7,0')).toBe('every Sunday at 4 AM')
+    expect(cronToProse('0 4 * * 0-7')).toBe('every day at 4 AM')
+    expect(cronToProse('0 4 * * 0,6,7')).toBe('every weekend day at 4 AM')
+    expect(cronToProse('0 4 * * 0,1,7')).toBe('every Sunday and Monday at 4 AM')
   })
 
   test('a fixed date in a month is said as a date, including one that does not exist', () => {
