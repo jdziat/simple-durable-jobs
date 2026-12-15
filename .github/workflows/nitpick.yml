@@ -67,7 +67,7 @@ jobs:
           provider: openrouter
           model: z-ai/glm-5.3-flash
           api-key: ${{ secrets.OPENROUTER_API_KEY }}
-          analyzers: auto
+          analyzers: golangci-lint,actionlint,shellcheck
           fail-on: error
           skip-drafts: true
           pr-number: ${{ inputs.pr_number || '' }}
