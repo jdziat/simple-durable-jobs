@@ -1,0 +1,75 @@
+name: Nitpick Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to review
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+concurrency:
+  group: nitpick-${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Nitpick Review
+    runs-on: ubuntu-latest
+    # Fork PRs and dependabot[bot] do not receive repository secrets.
+    if: >-
+      (github.event_name == 'workflow_dispatch') ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.actor != 'dependabot[bot]')
+    env:
+      NITPICK_APP_ID: ${{ secrets.NITPICK_APP_ID }}
+      HAS_MODEL_KEY: ${{ secrets.OPENROUTER_API_KEY != '' }}
+
+    steps:
+      - name: Warn when OPENROUTER_API_KEY is not configured
+        if: env.HAS_MODEL_KEY != 'true'
+        run: |
+          echo "::warning::OPENROUTER_API_KEY repository secret is not set; skipping nitpick review"
+
+      - if: env.HAS_MODEL_KEY == 'true'
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Token for the review app
+        id: app
+        if: env.HAS_MODEL_KEY == 'true' && env.NITPICK_APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ env.NITPICK_APP_ID }}
+          private-key: ${{ secrets.NITPICK_APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+
+      - name: Run nitpick review
+        if: env.HAS_MODEL_KEY == 'true'
+        uses: nitpick-oss/nitpick@3acd2165e4d70868bb0b706079ec038332d1b8ef # v3 (v3.12.2)
+        with:
+          github-token: ${{ steps.app.outputs.token || github.token }}
+          app-installation-id: ${{ steps.app.outputs.installation-id }}
+          app-private-key: ${{ steps.app.outputs.token && secrets.NITPICK_APP_PRIVATE_KEY || '' }}
+          bot-login: >-
+            ${{ steps.app.outputs.app-slug && format('{0}[bot]', steps.app.outputs.app-slug)
+            || 'github-actions[bot]' }}
+          provider: openrouter
+          model: z-ai/glm-5.3-flash
+          api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          analyzers: auto
+          fail-on: error
+          skip-drafts: true
+          pr-number: ${{ inputs.pr_number || '' }}
+          insights-url: ${{ secrets.NITPICK_INSIGHTS_TOKEN != '' && 'https://np.dziat.com' || '' }}
+          insights-token: ${{ secrets.NITPICK_INSIGHTS_TOKEN }}
