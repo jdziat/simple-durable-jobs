@@ -1,4 +1,7 @@
 import { jobsClient } from '../client'
+import { HOT_STATS_SETTLE_MS, POLL_INTERVAL_MS, STALE_AFTER_MS } from '../statusStrip'
+import { bindLive, isJobOrQueueEvent } from './liveEvents.svelte'
+import { createResource } from './resource.svelte'
 
 export interface QueueStat {
   name: string
@@ -11,6 +14,8 @@ export interface QueueStat {
   waiting: number
   cancelled: number
   isPaused: boolean
+  /** Epoch ms of this queue's oldest pending job; null when nothing is pending. */
+  oldestPendingAt: number | null
   total: number
 }
 
@@ -24,18 +29,64 @@ export interface StatsSnapshot {
   totalWaiting: number
   totalCancelled: number
   activeWorkers: number
+  /** Epoch ms of the oldest pending job across queues, from the same GetStats response; null when nothing is pending. */
+  oldestPendingAt: number | null
   queues: QueueStat[]
 }
 
-export const stats = $state<{ value: StatsSnapshot | null }>({ value: null })
-export const lastUpdated = $state<{ value: number }>({ value: 0 })
-export const polling = $state<{ value: boolean }>({ value: false })
-export const error = $state<{ value: string | null }>({ value: null })
+// Stats drive the shell status strip, which must never go quiet: it keeps its own
+// 5s poll even while the live stream is up (events only make it faster), and it
+// is not frozen by "pause live updates", which freezes the routes' lists.
+const resource = createResource<StatsSnapshot>({
+  fetcher: async (signal) => mapStats(await jobsClient.getStats({}, { signal })),
+  intervalMs: POLL_INTERVAL_MS,
+  staleAfterMs: STALE_AFTER_MS,
+  settleAfterMs: HOT_STATS_SETTLE_MS,
+})
 
-let interval: ReturnType<typeof setInterval> | null = null
+export const stats = { get value(): StatsSnapshot | null { return resource.data ?? null } }
+export const lastUpdated = { get value(): number { return resource.lastUpdated } }
+export const polling = { get value(): boolean { return resource.refreshing } }
+export const error = { get value(): string | null { return resource.error } }
+
 let consumers = 0
+let unbind: (() => void) | null = null
+
+function timestampMs(at: { toDate?: () => Date } | undefined): number | null {
+  const ms = at?.toDate?.().getTime()
+  return ms !== undefined && Number.isFinite(ms) ? ms : null
+}
 
 function mapStats(response: Awaited<ReturnType<typeof jobsClient.getStats>>): StatsSnapshot {
+  const queues = response.queues.map(q => {
+    const pending = Number(q.pending)
+    const running = Number(q.running)
+    const completed = Number(q.completed)
+    const failed = Number(q.failed)
+    const paused = Number(q.paused)
+    const retrying = Number(q.retrying)
+    const waiting = Number(q.waiting)
+    const cancelled = Number(q.cancelled)
+    return {
+      name: q.name,
+      pending,
+      running,
+      completed,
+      failed,
+      paused,
+      retrying,
+      waiting,
+      cancelled,
+      isPaused: q.isPaused,
+      oldestPendingAt: timestampMs(q.oldestPendingAt),
+      total: pending + running + completed + failed + paused + retrying + waiting + cancelled,
+    }
+  })
+  let oldest: number | null = null
+  for (const queue of queues) {
+    // An intentionally paused queue is not a backlog anyone must act on.
+    if (!queue.isPaused && queue.oldestPendingAt !== null && (oldest === null || queue.oldestPendingAt < oldest)) oldest = queue.oldestPendingAt
+  }
   return {
     totalPending: Number(response.totalPending),
     totalRunning: Number(response.totalRunning),
@@ -46,56 +97,27 @@ function mapStats(response: Awaited<ReturnType<typeof jobsClient.getStats>>): St
     totalWaiting: Number(response.totalWaiting),
     totalCancelled: Number(response.totalCancelled),
     activeWorkers: Number(response.activeWorkers),
-    queues: response.queues.map(q => {
-      const pending = Number(q.pending)
-      const running = Number(q.running)
-      const completed = Number(q.completed)
-      const failed = Number(q.failed)
-      const paused = Number(q.paused)
-      const retrying = Number(q.retrying)
-      const waiting = Number(q.waiting)
-      const cancelled = Number(q.cancelled)
-      return {
-        name: q.name,
-        pending,
-        running,
-        completed,
-        failed,
-        paused,
-        retrying,
-        waiting,
-        cancelled,
-        isPaused: q.isPaused,
-        total: pending + running + completed + failed + paused + retrying + waiting + cancelled,
-      }
-    }),
+    oldestPendingAt: oldest,
+    queues,
   }
 }
 
-async function load() {
-  if (polling.value) return
-  polling.value = true
-  try {
-    stats.value = mapStats(await jobsClient.getStats({}))
-    lastUpdated.value = Date.now()
-    error.value = null
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : 'Failed to load stats'
-  } finally {
-    polling.value = false
-  }
+/** Read the stats now (a reader asked: stale data's Reload). Quiet: the figures stay up while it runs. */
+export function reload(): Promise<void> {
+  return resource.refresh({ restart: true })
 }
 
 export function start() {
   consumers += 1
-  if (interval) return
-  void load()
-  interval = setInterval(() => void load(), 5000)
+  if (consumers > 1) return
+  resource.start()
+  unbind = bindLive(resource, isJobOrQueueEvent, 500)
 }
 
 export function stop() {
   consumers = Math.max(0, consumers - 1)
-  if (consumers > 0 || !interval) return
-  clearInterval(interval)
-  interval = null
+  if (consumers > 0) return
+  unbind?.()
+  unbind = null
+  resource.stop()
 }

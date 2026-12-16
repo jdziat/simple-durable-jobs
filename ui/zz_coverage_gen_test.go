@@ -52,6 +52,17 @@ func startWatchTestServer(t *testing.T) (jobsv1connect.JobsServiceClient, *queue
 	return client, q, srv.Close
 }
 
+// receiveSkippingHeartbeats advances to the next real event: the stream now opens
+// with (and periodically carries) a keepalive that these tests are not about.
+func receiveSkippingHeartbeats(stream *connect.ServerStreamForClient[jobsv1.Event]) bool {
+	for stream.Receive() {
+		if stream.Msg().Type != heartbeatEventType {
+			return true
+		}
+	}
+	return false
+}
+
 // TestWatchEvents_StreamsAndFilters drives the full WatchEvents receive/filter/
 // send loop (service.go lines 456-489) via a real Connect streaming client.
 // It exercises both the unfiltered path and the queue-filter accept path.
@@ -95,7 +106,7 @@ func TestWatchEvents_StreamsAndFilters(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = stream.Close() }()
 
-	require.True(t, stream.Receive(), "expected to receive at least one streamed event: %v", stream.Err())
+	require.True(t, receiveSkippingHeartbeats(stream), "expected to receive at least one streamed event: %v", stream.Err())
 	ev := stream.Msg()
 	assert.Equal(t, "job.completed", ev.Type)
 	require.NotNil(t, ev.Job)
@@ -146,7 +157,7 @@ func TestWatchEvents_FilterRejectsAndQueueEventBranch(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = stream.Close() }()
 
-	require.True(t, stream.Receive(), "expected a matching queue event: %v", stream.Err())
+	require.True(t, receiveSkippingHeartbeats(stream), "expected a matching queue event: %v", stream.Err())
 	ev := stream.Msg()
 	assert.Equal(t, "queue.resumed", ev.Type)
 	assert.Nil(t, ev.Job)

@@ -19,6 +19,17 @@ import (
 	"github.com/jdziat/simple-durable-jobs/v4/ui/gen/jobs/v1/jobsv1connect"
 )
 
+// watchHeartbeatInterval is how often WatchEvents sends a keepalive Event of
+// Type "heartbeat". The Event message already carries a string type, so no proto
+// change is involved: clients that do not know the type ignore it. It is a
+// variable so tests can shorten it; production code never writes it. The
+// dashboard treats 2.5x this (25s) as its liveness window.
+var watchHeartbeatInterval = 10 * time.Second
+
+// heartbeatEventType is the Event.Type of a keepalive. It carries no job, queue
+// or payload and is never filtered by a stream's queue filter.
+const heartbeatEventType = "heartbeat"
+
 const (
 	maxWatchStreams = 50
 	maxBulkJobIDs   = 1000
@@ -727,10 +738,25 @@ func (s *jobsService) WatchEvents(ctx context.Context, req *connect.Request[jobs
 		filterSet[q] = struct{}{}
 	}
 
+	// Heartbeat right after admission: it flushes the response headers at once (an
+	// idle stream otherwise sends nothing until the first real event, so a client
+	// cannot tell "open and idle" from "stuck behind a buffering proxy"), and the
+	// ticker keeps proving the connection is alive. Heartbeats bypass filterSet.
+	interval := watchHeartbeatInterval
+	if err := stream.Send(newHeartbeatEvent()); err != nil {
+		return err
+	}
+	heartbeat := time.NewTicker(interval)
+	defer heartbeat.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-heartbeat.C:
+			if err := stream.Send(newHeartbeatEvent()); err != nil {
+				return err
+			}
 		case e := <-events:
 			pbEvent := coreEventToProto(e)
 			if pbEvent == nil {
@@ -754,6 +780,10 @@ func (s *jobsService) WatchEvents(ctx context.Context, req *connect.Request[jobs
 			}
 		}
 	}
+}
+
+func newHeartbeatEvent() *jobsv1.Event {
+	return &jobsv1.Event{Type: heartbeatEventType, Timestamp: timestamppb.Now()}
 }
 
 // Helper methods

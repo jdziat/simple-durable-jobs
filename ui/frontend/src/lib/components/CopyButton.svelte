@@ -3,7 +3,20 @@
   import { icons } from '../icons'
   import { toast } from '../stores/toast.svelte'
 
-  let { text }: { text: string } = $props()
+  let {
+    text,
+    label = 'Copy',
+    title,
+    touch = false,
+  }: {
+    /** The text, or a function that makes it: it is called at click time, so a big payload is not built on every render. */
+    text: string | (() => string)
+    /** Accessible name; keep it starting with "Copy". */
+    label?: string
+    title?: string
+    /** 44px target on phones (the default stays compact for dense tables). */
+    touch?: boolean
+  } = $props()
   let copied = $state(false)
   let timer: ReturnType<typeof setTimeout> | null = null
 
@@ -13,7 +26,7 @@
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(text)
+      await navigator.clipboard.writeText(typeof text === 'function' ? text() : text)
       copied = true
       toast.push({ kind: 'ok', msg: 'copied' })
       if (timer) clearTimeout(timer)
@@ -26,7 +39,7 @@
   }
 </script>
 
-<button class="copy-button" type="button" onclick={copy} aria-label="Copy">
+<button class="copy-button" class:touch type="button" onclick={copy} aria-label={label} {title}>
   {#if copied}
     <span aria-hidden="true">✓</span>
   {:else}
@@ -51,6 +64,18 @@
   .copy-button:hover {
     color: var(--fg-primary);
     border-color: var(--hairline-strong);
+  }
+
+  .copy-button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 767px) {
+    .copy-button.touch {
+      width: var(--ctl-touch);
+      height: var(--ctl-touch);
+    }
   }
 
   svg {

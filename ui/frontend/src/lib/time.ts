@@ -46,6 +46,13 @@ export function absolute(ts: TimeInput): string {
   return `${get('hour')}:${get('minute')}:${get('second')} ${get('timeZoneName')}`.trim()
 }
 
+/** HH:MM in the reader's locale zone, no seconds or zone name: the short form for a phone-width strip. */
+export function clockHm(ts: TimeInput): string {
+  const date = toDate(ts)
+  if (!date) return '—'
+  return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }).format(date)
+}
+
 export function duration(a: TimeInput, b: TimeInput): string {
   const start = toDate(a)
   const end = toDate(b)

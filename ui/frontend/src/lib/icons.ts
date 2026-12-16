@@ -17,6 +17,9 @@ export const icons = {
   dot: 'M12 8a4 4 0 1 0 0.01 0Z',
   search: 'M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm4.5 10.5L21 21',
   command: 'M9 8a3 3 0 1 0-3 3h3V8Zm0 3v6a3 3 0 1 1-3-3h3Zm6-3v3h3a3 3 0 1 0-3-3Zm0 3v3h3a3 3 0 1 1-3 3v-6ZM9 11h6v6H9v-6Z',
+  alert: 'M12 4 2.5 20h19L12 4Zm0 6v4m0 3h.01',
+  rows: 'M4 6h16M4 12h16M4 18h16',
+  check: 'm5 12.5 4.5 4.5L19 7.5',
 } as const
 
 export type IconName = keyof typeof icons

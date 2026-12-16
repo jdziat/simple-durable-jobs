@@ -5,12 +5,15 @@
     title,
     hint,
     code,
+    link,
     icon = 'search',
     class: className = '',
   }: {
     title: string
     hint: string
     code?: string
+    /** A plain text link, e.g. to the docs; never a button that pretends to do the thing. */
+    link?: { href: string; label: string }
     icon?: IconName
     class?: string
   } = $props()
@@ -22,6 +25,9 @@
   <p>{hint}</p>
   {#if code}
     <code>{code}</code>
+  {/if}
+  {#if link}
+    <a class="empty-link" href={link.href} target="_blank" rel="noreferrer noopener">{link.label}</a>
   {/if}
 </div>
 
@@ -58,6 +64,19 @@
   p {
     max-width: 52ch;
     font-size: var(--fs-body);
+  }
+
+  .empty-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ctl-md);
+    color: var(--accent-text);
+    font-size: var(--fs-body);
+  }
+
+  .empty-link:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   code {

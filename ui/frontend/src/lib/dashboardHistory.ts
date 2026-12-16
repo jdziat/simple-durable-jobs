@@ -1,5 +1,5 @@
 export type Period = '1h' | '24h' | '7d' | '30d'
-export type HistorySeries = { completed: number[]; failed: number[]; labels: string[] }
+export type HistorySeries = { completed: number[]; failed: number[]; labels: string[]; times?: number[] }
 export type HistoryPoint = { timestamp?: { toDate(): Date }; value: bigint | number }
 
 // The backend buckets completed and failed independently, so the series can
@@ -22,5 +22,6 @@ export function mergeHistory(completed: HistoryPoint[], failed: HistoryPoint[]):
     completed: sorted.map(t => completedMap.get(t) ?? 0),
     failed: sorted.map(t => failedMap.get(t) ?? 0),
     labels: sorted.map(t => fmt.format(new Date(t))),
+    times: sorted,
   }
 }

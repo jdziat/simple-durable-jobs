@@ -1,334 +1,141 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte'
-  import { jobsClient } from '../lib/client'
+  import { onMount } from 'svelte'
   import { deltaFlash } from '../lib/actions/deltaFlash'
-  import AgeHeat from '../lib/components/AgeHeat.svelte'
   import Button from '../lib/components/Button.svelte'
   import ConfirmDialog from '../lib/components/ConfirmDialog.svelte'
-  import DataTable, { type Column } from '../lib/components/DataTable.svelte'
   import EmptyState from '../lib/components/EmptyState.svelte'
-  import Sparkline from '../lib/components/Sparkline.svelte'
-  import StatusBadge from '../lib/components/StatusBadge.svelte'
-  import { statusToken } from '../lib/status'
-  import { toast } from '../lib/stores/toast.svelte'
+  import Input from '../lib/components/Input.svelte'
+  import LoadFailure from '../lib/components/LoadFailure.svelte'
+  import PageHeader from '../lib/components/PageHeader.svelte'
+  import Select from '../lib/components/Select.svelte'
+  import StaleChip from '../lib/components/StaleChip.svelte'
+  import { QUEUES } from '../lib/loadError'
+  import { loadFailedTitle, setDocumentTitle, titleForPath } from '../lib/pageTitle'
+  import { OPEN_WORK_NOTE, PAUSED_JOBS_NOTE, purgeScope, queueBacklog, retryConfirmCopy, sortSelect } from '../lib/queuesModel'
+  import MixKey from './queues/MixKey.svelte'
+  import QueuesTable from './queues/QueuesTable.svelte'
+  import { createQueuesPage } from './queues/queuesPage.svelte'
 
-  type QueueCountKey = 'pending' | 'running' | 'retrying' | 'waiting' | 'completed' | 'failed' | 'paused' | 'cancelled' | 'total'
-  type SortableQueueKey = 'name' | QueueCountKey
-  type PurgeStatus = 'failed' | 'completed'
+  // The route renders; queues/queuesPage.svelte.ts decides, lib/queuesModel.ts holds the rules.
+  const page = createQueuesPage()
 
-  type QueueItem = {
-    name: string
-    pending: number
-    running: number
-    completed: number
-    failed: number
-    paused: number
-    retrying: number
-    waiting: number
-    cancelled: number
-    total: number
-    isPaused: boolean
-    oldestPendingAt: Date | null
-    composition: number[]
-  }
+  let narrow = $state(window.matchMedia('(max-width: 639px)').matches)
+  let confirm = $derived(page.confirm)
+  let failedFirstLoad = $derived(!page.hasData && page.error !== null)
+  let totals = $derived(page.totals)
+  let sort = $derived(sortSelect(page.view))
+  let openWork = $derived(queueBacklog(totals))
 
-  type ProtoTimestamp = { toDate?: () => Date }
-
-  type ConfirmState = {
-    queue: QueueItem
-    status: PurgeStatus
-    count: number
-  } | null
-
-  const columns: Column[] = [
-    { key: 'name', label: 'Queue', sortable: true },
-    { key: 'pending', label: 'Pending', align: 'right', sortable: true },
-    { key: 'running', label: 'Running', align: 'right', sortable: true },
-    { key: 'retrying', label: 'Retrying', align: 'right', sortable: true },
-    { key: 'waiting', label: 'Waiting', align: 'right', sortable: true },
-    { key: 'completed', label: 'Completed', align: 'right', sortable: true },
-    { key: 'failed', label: 'Failed', align: 'right', sortable: true },
-    { key: 'paused', label: 'Paused', align: 'right', sortable: true },
-    { key: 'cancelled', label: 'Cancelled', align: 'right', sortable: true },
-    { key: 'total', label: 'Total', align: 'right', sortable: true },
-    { key: 'backlogAge', label: 'Backlog Age', align: 'right' },
-    { key: 'composition', label: 'Composition' },
-    { key: 'actions', label: 'Actions' },
-  ]
-
-  let queues = $state<QueueItem[]>([])
-  let loading = $state(true)
-  let error = $state<string | null>(null)
-  let sortKey = $state<SortableQueueKey>('name')
-  let sortDir = $state<'asc' | 'desc'>('asc')
-  let filterName = $state('')
-  let confirmState = $state<ConfirmState>(null)
-  let pollTimer: ReturnType<typeof setInterval> | null = null
-
-  let filteredQueues = $derived(
-    queues.filter(q => filterName === '' || q.name.toLowerCase().includes(filterName.toLowerCase()))
-  )
-
-  let sortedQueues = $derived(
-    filteredQueues.slice().sort((a, b) => {
-      const aVal = a[sortKey]
-      const bVal = b[sortKey]
-      if (typeof aVal === 'string' && typeof bVal === 'string') {
-        return sortDir === 'asc' ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal)
-      }
-      return sortDir === 'asc' ? Number(aVal) - Number(bVal) : Number(bVal) - Number(aVal)
-    })
-  )
-
-  let totals = $derived(
-    queues.reduce(
-      (acc, queue) => ({
-        pending: acc.pending + queue.pending,
-        running: acc.running + queue.running,
-        completed: acc.completed + queue.completed,
-        failed: acc.failed + queue.failed,
-        paused: acc.paused + queue.paused,
-        retrying: acc.retrying + queue.retrying,
-        waiting: acc.waiting + queue.waiting,
-        cancelled: acc.cancelled + queue.cancelled,
-        total: acc.total + queue.total,
-      }),
-      { pending: 0, running: 0, completed: 0, failed: 0, paused: 0, retrying: 0, waiting: 0, cancelled: 0, total: 0 }
-    )
-  )
-
-  function numberValue(value: unknown): number {
-    return Number(value ?? 0)
-  }
-
-  function toDate(value: ProtoTimestamp | undefined): Date | null {
-    if (!value?.toDate) return null
-    const date = value.toDate()
-    return Number.isNaN(date.getTime()) ? null : date
-  }
-
-  function handleSort(key: string) {
-    if (!['name', 'pending', 'running', 'retrying', 'waiting', 'completed', 'failed', 'paused', 'cancelled', 'total'].includes(key)) return
-    const nextKey = key as SortableQueueKey
-    if (sortKey === nextKey) {
-      sortDir = sortDir === 'asc' ? 'desc' : 'asc'
-    } else {
-      sortKey = nextKey
-      sortDir = nextKey === 'name' ? 'asc' : 'desc'
-    }
-  }
-
-  async function loadQueues(showLoading = false) {
-    if (showLoading) loading = true
-    error = null
-    try {
-      const response = await jobsClient.listQueues({})
-      queues = response.queues.map(q => {
-        const pending = numberValue(q.pending)
-        const running = numberValue(q.running)
-        const completed = numberValue(q.completed)
-        const failed = numberValue(q.failed)
-        const paused = numberValue(q.paused)
-        const retrying = numberValue(q.retrying)
-        const waiting = numberValue(q.waiting)
-        const cancelled = numberValue(q.cancelled)
-        return {
-          name: q.name,
-          pending,
-          running,
-          completed,
-          failed,
-          paused,
-          retrying,
-          waiting,
-          cancelled,
-          total: pending + running + retrying + waiting + completed + failed + paused + cancelled,
-          isPaused: q.isPaused,
-          oldestPendingAt: toDate(q.oldestPendingAt),
-          // Honest micro-chart: QueueStats exposes only a point-in-time status
-          // distribution, not throughput history. This snapshot is labeled as
-          // composition so it cannot be mistaken for fabricated time-series data.
-          composition: [pending, running, retrying, waiting, completed, failed, paused, cancelled],
-        }
-      })
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'Failed to load queues'
-      toast.push({ kind: 'err', msg: error })
-    } finally {
-      loading = false
-    }
-  }
-
-  async function pauseQueue(name: string) {
-    try {
-      await jobsClient.pauseQueue({ name })
-      toast.push({ kind: 'ok', msg: `queue "${name}" paused` })
-      await loadQueues()
-    } catch (e) {
-      toast.push({ kind: 'err', msg: e instanceof Error ? e.message : 'Failed to pause queue' })
-    }
-  }
-
-  async function resumeQueue(name: string) {
-    try {
-      await jobsClient.resumeQueue({ name })
-      toast.push({ kind: 'ok', msg: `queue "${name}" resumed` })
-      await loadQueues()
-    } catch (e) {
-      toast.push({ kind: 'err', msg: e instanceof Error ? e.message : 'Failed to resume queue' })
-    }
-  }
-
-  function openPurge(event: MouseEvent, queue: QueueItem, status: PurgeStatus) {
-    event.stopPropagation()
-    confirmState = {
-      queue,
-      status,
-      count: status === 'failed' ? queue.failed : queue.completed,
-    }
-  }
-
-  async function confirmPurge() {
-    if (!confirmState) return
-    const { queue, status } = confirmState
-    confirmState = null
-    try {
-      const response = await jobsClient.purgeQueue({ name: queue.name, status })
-      const deleted = numberValue(response.deleted)
-      toast.push({ kind: 'ok', msg: `deleted ${deleted} ${status} jobs` })
-      await loadQueues()
-    } catch (e) {
-      toast.push({ kind: 'err', msg: e instanceof Error ? e.message : 'Failed to purge queue' })
-    }
-  }
-
-  function drillIntoQueue(queue: QueueItem) {
-    window.location.hash = `#/jobs?queue=${encodeURIComponent(queue.name)}`
-  }
-
-  function countStyle(key: QueueCountKey, value: number): string {
-    if (value === 0 || key === 'total' || key === 'completed') return ''
-    return `color:${statusToken(key).color};`
-  }
-
-  onMount(() => {
-    loadQueues(true)
-    pollTimer = setInterval(() => {
-      loadQueues()
-    }, 5000)
+  $effect(() => {
+    setDocumentTitle(failedFirstLoad ? loadFailedTitle('queues') : titleForPath('/queues'))
   })
 
-  onDestroy(() => {
-    if (pollTimer) clearInterval(pollTimer)
+  onMount(() => {
+    const query = window.matchMedia('(max-width: 639px)')
+    const onChange = () => { narrow = query.matches }
+    query.addEventListener('change', onChange)
+    const stop = page.start()
+    return () => {
+      query.removeEventListener('change', onChange)
+      stop()
+    }
   })
 </script>
 
 <div class="queues-page">
-  <h2>Queues</h2>
-
-  <div class="filters" aria-label="Queue filters">
-    <input
-      name="filter"
-      type="search"
-      placeholder="Filter by name..."
-      bind:value={filterName}
-    />
-  </div>
-
-  {#if error}
-    <div class="error" role="alert">{error}</div>
-  {/if}
-
-  {#snippet emptyState()}
-    <EmptyState title="No queues" hint="No queues match the current filter." />
-  {/snippet}
-
-  {#snippet cell(queue: QueueItem, column: Column)}
-    {#if column.key === 'name'}
-      <div class="queue-name">
-        <span class="mono">{queue.name}</span>
-        {#if queue.isPaused}
-          <StatusBadge status="paused" class="badge-paused" />
-        {/if}
-      </div>
-    {:else if column.key === 'pending' || column.key === 'running' || column.key === 'retrying' || column.key === 'waiting' || column.key === 'completed' || column.key === 'failed' || column.key === 'paused' || column.key === 'cancelled' || column.key === 'total'}
-      {@const value = queue[column.key]}
-      <span
-        class:total={column.key === 'total'}
-        class="num"
-        style={countStyle(column.key, value)}
-        use:deltaFlash={value}
-      >{value}</span>
-    {:else if column.key === 'backlogAge'}
-      {#if queue.oldestPendingAt}
-        <AgeHeat ts={queue.oldestPendingAt} />
-      {:else}
-        <span class="data-gap">—</span>
+  <PageHeader title="Queues">
+    {#snippet status()}
+      {#if page.refreshFailed}
+        <StaleChip testid="queues-stale" since={page.lastUpdated} onReload={() => page.reload()} />
       {/if}
-    {:else if column.key === 'composition'}
-      <div class="spark-cell" title="Snapshot of pending, running, retrying, waiting, completed, failed, paused, cancelled counts.">
-        <Sparkline data={queue.composition} color={queue.failed > 0 ? 'var(--sig-danger)' : 'var(--fg-secondary)'} label={`Status composition for ${queue.name}`} />
-      </div>
-    {:else if column.key === 'actions'}
-      <div class="actions" role="presentation" onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
-        {#if queue.isPaused}
-          <Button variant="secondary" size="sm" class="btn-resume-queue" onclick={() => resumeQueue(queue.name)}>Resume Queue</Button>
-        {:else}
-          <Button variant="secondary" size="sm" class="btn-pause-queue" onclick={() => pauseQueue(queue.name)}>Pause Queue</Button>
-        {/if}
-        {#if queue.failed > 0}
-          <Button variant="destructive" size="sm" class="btn-purge" onclick={(event) => openPurge(event, queue, 'failed')}>Purge Failed</Button>
-        {/if}
-        {#if queue.completed > 0}
-          <Button variant="destructive" size="sm" class="btn-purge-secondary" onclick={(event) => openPurge(event, queue, 'completed')}>Purge Completed</Button>
-        {/if}
-      </div>
-    {/if}
-  {/snippet}
+    {/snippet}
+  </PageHeader>
 
-  <DataTable
-    class="queues-table"
-    {columns}
-    rows={sortedQueues}
-    {loading}
-    rowKey={(queue) => queue.name}
-    onRowClick={drillIntoQueue}
-    sort={{ key: sortKey, dir: sortDir }}
-    onSort={handleSort}
-    {emptyState}
-    {cell}
-  />
-
-  {#if !loading && queues.length > 0}
-    <!-- Fleet-wide sums (all queues), deliberately NOT the filtered subset:
-         labeled so a filtered view can't read as a mismatch. -->
-    <div class="totals-footer" aria-label="All-queue totals">
-      <span class="totals-label">All queues</span>
-      <span><span class="num" use:deltaFlash={totals.pending}>{totals.pending}</span> pending</span>
-      <span><span class="num" use:deltaFlash={totals.running}>{totals.running}</span> running</span>
-      <span><span class="num" style={countStyle('retrying', totals.retrying)} use:deltaFlash={totals.retrying}>{totals.retrying}</span> retrying</span>
-      <span><span class="num" style={countStyle('waiting', totals.waiting)} use:deltaFlash={totals.waiting}>{totals.waiting}</span> waiting</span>
-      <span><span class="num" use:deltaFlash={totals.completed}>{totals.completed}</span> completed</span>
-      <span><span class="num" style={countStyle('failed', totals.failed)} use:deltaFlash={totals.failed}>{totals.failed}</span> failed</span>
-      <span><span class="num" style={countStyle('paused', totals.paused)} use:deltaFlash={totals.paused}>{totals.paused}</span> paused</span>
-      <span><span class="num" style={countStyle('cancelled', totals.cancelled)} use:deltaFlash={totals.cancelled}>{totals.cancelled}</span> cancelled</span>
-      <span><span class="num total" use:deltaFlash={totals.total}>{totals.total}</span> total</span>
+  {#if failedFirstLoad}
+    <LoadFailure raw={page.error ?? ''} noun={QUEUES} onReload={() => page.reload()} />
+  {:else}
+    <!-- No filters over nothing: until a queue exists there is nothing to filter, sort or read a key for. -->
+    {#if !page.hasData || page.all.length > 0}
+    <div class="filters" role="search" aria-label="Queue filters">
+      <Input
+        class="filter-input"
+        name="filter"
+        type="search"
+        label="Filter queues by name"
+        placeholder="Filter by name..."
+        value={page.view.q}
+        oninput={(event) => page.setQuery((event.currentTarget as HTMLInputElement).value)}
+      />
+      {#if narrow}
+        <Select
+          class="sort-select"
+          name="sort"
+          label="Sort queues"
+          options={sort.options}
+          value={sort.value}
+          onchange={(event) => page.pickSort((event.currentTarget as HTMLSelectElement).value)}
+        />
+      {/if}
+      <!-- Wide: the key lives in the Mix column header. Phones have cards (no header), so it sits with the filters. -->
+      {#if narrow}<MixKey />{/if}
     </div>
+    {/if}
+
+    {#if page.hasData && page.all.length === 0}
+      <EmptyState icon="queue" title="No queues yet" hint="Queues appear here once jobs are enqueued." />
+    {:else if page.hasData && page.shown.length === 0}
+      <div class="empty-filtered">
+        <EmptyState title={`No queues match "${page.view.q.trim()}"`} hint={`${page.all.length} ${page.all.length === 1 ? 'queue is' : 'queues are'} hidden by this filter.`} />
+        <Button variant="secondary" onclick={page.clearFilter}>Clear filter</Button>
+      </div>
+    {:else}
+      <QueuesTable {page} {narrow} />
+    {/if}
+
+    {#if page.hasData && page.all.length > 0}
+      <!-- Fleet-wide sums (all queues), deliberately NOT the filtered subset: labeled so a
+           filtered view can't read as a mismatch. -->
+      <div class="totals-footer" aria-label="All-queue totals">
+        <span class="totals-label">All queues</span>
+        <span title={OPEN_WORK_NOTE}><span class="num" use:deltaFlash={openWork}>{openWork}</span> open work</span>
+        <span><span class="num" use:deltaFlash={totals.pending}>{totals.pending}</span> pending</span>
+        <span><span class="num" use:deltaFlash={totals.running}>{totals.running}</span> running</span>
+        <span><span class="num" class:zero={totals.retrying === 0} use:deltaFlash={totals.retrying}>{totals.retrying}</span> retrying</span>
+        <span><span class="num" class:zero={totals.waiting === 0} use:deltaFlash={totals.waiting}>{totals.waiting}</span> waiting</span>
+        <span><span class="num" use:deltaFlash={totals.completed}>{totals.completed}</span> completed</span>
+        <span><span class="num" class:danger={totals.failed > 0} class:zero={totals.failed === 0} use:deltaFlash={totals.failed}>{totals.failed}</span> failed</span>
+        <span title={PAUSED_JOBS_NOTE}><span class="num" class:zero={totals.paused === 0} use:deltaFlash={totals.paused}>{totals.paused}</span> paused jobs</span>
+        <span><span class="num" class:zero={totals.cancelled === 0} use:deltaFlash={totals.cancelled}>{totals.cancelled}</span> cancelled</span>
+        <span><span class="num total" use:deltaFlash={totals.total}>{totals.total}</span> total</span>
+      </div>
+      <div class="summary">Showing {page.shown.length} of {page.all.length} queues</div>
+    {/if}
   {/if}
 
-  <div class="summary">
-    Showing {sortedQueues.length} of {queues.length} queues
-  </div>
-
-  {#if confirmState}
+  {#if confirm?.kind === 'purge'}
     <ConfirmDialog
-      title={`Purge ${confirmState.status} jobs`}
-      body={`Purge ${confirmState.status} jobs from "${confirmState.queue.name}"?`}
-      blastRadius={`This permanently deletes ${confirmState.count} ${confirmState.status} jobs from "${confirmState.queue.name}". This cannot be undone.`}
-      confirmWord={confirmState.queue.name}
-      confirmLabel={`Purge ${confirmState.status}`}
-      onConfirm={confirmPurge}
-      onCancel={() => { confirmState = null }}
+      title={`Purge ${confirm.status} jobs`}
+      body={`Purge ${confirm.status} jobs from "${confirm.queue.name}"?`}
+      blastRadius={`This permanently deletes ${confirm.count} ${confirm.status} jobs from "${confirm.queue.name}". This cannot be undone.`}
+      scope={purgeScope(confirm.status, confirm.count)}
+      confirmWord={confirm.queue.name}
+      confirmLabel={`Purge ${confirm.status}`}
+      busy={page.confirmBusy}
+      onConfirm={() => void page.confirmNow()}
+      onCancel={page.cancelConfirm}
+    />
+  {:else if confirm?.kind === 'retry'}
+    {@const copy = retryConfirmCopy(confirm.queue, confirm.plan)}
+    <ConfirmDialog
+      title={copy.title}
+      body={copy.body}
+      scope={copy.scope}
+      tone="neutral"
+      confirmWord={copy.confirmWord}
+      confirmLabel={copy.confirmLabel}
+      busy={page.confirmBusy}
+      onConfirm={() => void page.confirmNow()}
+      onCancel={page.cancelConfirm}
     />
   {/if}
 </div>
@@ -336,88 +143,34 @@
 <style>
   .queues-page {
     display: grid;
+    /* One explicit column: a wide child (a table, the timeline) scrolls inside itself instead of stretching the page. */
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-4);
-  }
-
-  h2 {
-    font-size: var(--fs-title);
-    line-height: var(--lh-dense);
+    min-width: 0;
   }
 
   .filters {
     display: flex;
-    gap: var(--sp-2);
     flex-wrap: wrap;
     align-items: center;
+    gap: var(--sp-2);
   }
 
-  .filters input {
+  .filters :global(.filter-input) {
     width: 220px;
-    min-height: 32px;
-    padding: 0 var(--sp-3);
-    border: var(--border);
-    border-radius: var(--radius-input);
-    background: var(--bg-sunken);
-    color: var(--fg-primary);
-    font-size: var(--fs-body);
   }
 
-  .error {
-    padding: var(--sp-3);
-    border: 1px solid var(--sig-danger);
-    border-radius: var(--radius-input);
-    background: var(--sig-danger-bg);
-    color: var(--sig-danger);
-  }
-
-  .queue-name,
-  .actions {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--sp-2);
-  }
-
-  .actions {
-    flex-wrap: wrap;
-  }
-
-  .mono,
-  .num,
-  .data-gap {
-    font-family: var(--font-mono);
-    font-feature-settings: var(--num);
-  }
-
-  .num {
-    display: inline-block;
-    min-width: 3ch;
-    color: var(--fg-primary);
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .total {
-    font-weight: var(--fw-head);
-  }
-
-  .data-gap {
-    color: var(--fg-secondary);
-  }
-
-  .spark-cell {
-    display: inline-block;
-  }
-
-  :global(.queues-table .flash),
-  .totals-footer :global(.flash) {
-    animation: cellFlash var(--dur-quick) var(--ease) 1;
+  .empty-filtered {
+    display: grid;
+    justify-items: center;
+    gap: var(--sp-3);
   }
 
   .totals-footer {
     display: flex;
-    gap: var(--sp-4);
     flex-wrap: wrap;
     align-items: center;
+    gap: var(--sp-2) var(--sp-4);
     padding: var(--sp-3);
     border: var(--border);
     border-radius: var(--radius-panel);
@@ -430,8 +183,35 @@
   .totals-label {
     color: var(--fg-primary);
     font-weight: var(--fw-head);
+    letter-spacing: var(--tracking-caps);
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+  }
+
+  .num {
+    display: inline-block;
+    min-width: 2ch;
+    color: var(--fg-primary);
+    font-family: var(--font-mono);
+    font-feature-settings: var(--num);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .num.zero {
+    color: var(--fg-secondary);
+  }
+
+  .num.danger {
+    color: var(--sig-danger);
+    font-weight: var(--fw-head);
+  }
+
+  .num.total {
+    font-weight: var(--fw-head);
+  }
+
+  .totals-footer :global(.flash) {
+    background: var(--accent-ring);
   }
 
   .summary {
@@ -439,14 +219,30 @@
     font-size: var(--fs-label);
   }
 
-  @keyframes cellFlash {
-    from { background: var(--accent-ring); }
-    to { background: transparent; }
-  }
-
   @media (max-width: 767px) {
-    .filters input {
+    /* The name filter and the Mix key share one row; the sort select takes the next. */
+    .filters :global(.filter-input) {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+    }
+
+    .filters :global(.sort-select) {
+      order: 3;
+      flex: 1 1 100%;
       width: 100%;
+    }
+
+    .filters :global(.filter-input) {
+      order: 1;
+    }
+
+    .filters :global(.mix-key) {
+      order: 2;
+    }
+
+    .filters :global(.field) {
+      min-height: var(--ctl-touch);
     }
   }
 </style>
