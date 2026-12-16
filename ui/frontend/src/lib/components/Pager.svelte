@@ -292,7 +292,7 @@
 
     .controls {
       order: 1;
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       justify-content: space-between;
       gap: var(--sp-1);
     }
