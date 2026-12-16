@@ -7,6 +7,7 @@ import { HOT_STATS_SETTLE_MS } from '../../lib/statusStrip'
 import { bindLive, isJobEvent, liveFrozen, routePollMs } from '../../lib/stores/liveEvents.svelte'
 import { createDebounce, createResource } from '../../lib/stores/resource.svelte'
 import { toast } from '../../lib/stores/toast.svelte'
+import { clampPage } from '../../lib/pagerModel'
 import {
   arrangeWorkflows,
   failedTarget,
@@ -35,7 +36,16 @@ export function createWorkflowsPage() {
   // The status and page are read when the request is made, so a restart asks the new question.
   const res = createResource<WorkflowsData>({
     fetcher: async (signal) => {
-      const response = await jobsClient.listWorkflows({ page: view.page, limit: PAGE_SIZE, status: view.status }, { signal })
+      const ask = () => jobsClient.listWorkflows({ page: view.page, limit: PAGE_SIZE, status: view.status }, { signal })
+      let response = await ask()
+      // The list shrank under the reader (or the link names a page that is gone): move to the last page that
+      // exists, write the URL in place (a correction is not a history entry) and ask again.
+      const last = pageCount(Number(response.total))
+      if (!signal.aborted && view.page > last) {
+        view = { ...view, page: last }
+        write('replace')
+        response = await ask()
+      }
       return { rows: response.workflows.map(toWorkflowRow), total: Number(response.total) }
     },
     intervalMs: routePollMs,
@@ -84,7 +94,7 @@ export function createWorkflowsPage() {
   }
 
   function goToPage(next: number) {
-    const bounded = Math.min(Math.max(1, next), pageCount(total()))
+    const bounded = clampPage(next, pageCount(total()))
     if (bounded === view.page) return
     view = { ...view, page: bounded }
     write('push')

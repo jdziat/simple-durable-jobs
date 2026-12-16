@@ -12,6 +12,7 @@
   import Select from '../lib/components/Select.svelte'
   import MetricCard from '../lib/components/MetricCard.svelte'
   import PageHeader from '../lib/components/PageHeader.svelte'
+  import Pager from '../lib/components/Pager.svelte'
   import NavRail from '../lib/components/NavRail.svelte'
   import SegmentedControl from '../lib/components/SegmentedControl.svelte'
   import Ticker from '../lib/components/Ticker.svelte'
@@ -52,6 +53,13 @@
     { name: '128 failed, capped', counts: { failed: 128, pausedQueues: 1 }, expanded: false },
     { name: 'expanded', counts: { failed: 7, pausedQueues: 2 }, expanded: true },
   ]
+  // The pager's states. The pager keeps no page of its own, so the demo owns one; "sample" is the live one.
+  let pagerPage = $state(3)
+  const pagerStates = [
+    { name: 'first page', page: 1, total: 133 },
+    { name: 'last page', page: 7, total: 133 },
+    { name: 'busy', page: 3, total: 133, busy: true },
+  ]
   let showDialog = $state(false)
   let liveMetricValue = $state(41)
   const liveMetricInterval = setInterval(() => {
@@ -74,7 +82,7 @@
     {#each themes as t}
       <div class="pane" data-theme={t} data-testid={`pane-${t}`}>
         <h3 class="pane-title">{t} theme</h3>
-        {@render themed()}
+        {@render themed(t)}
       </div>
     {/each}
   </div>
@@ -130,7 +138,7 @@
   </div>
 </section>
 
-{#snippet themed()}
+{#snippet themed(theme: string)}
   <div class="panel">
     <h3>Page header</h3>
     <p class="section-note">The live page title is the only h1 on a route; samples here render as h3. Title row height is fixed so the baseline matches on every route.</p>
@@ -231,6 +239,24 @@
       <Select value="1h" options={periods} invalid label="Invalid period" />
       <span class="variant-label">disabled</span>
       <Select value="1h" options={periods} disabled label="Disabled period" />
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>Pager</h3>
+    <p class="section-note">Shown above and below a list. Type a page and press Enter, Go or leave the box; anything that is not 1 to N is refused with a hint.</p>
+    <div class="pager-demos" data-testid="pager-states">
+      <span class="variant-label">default (live: top and bottom share one page)</span>
+      <Pager position="top" context={`${theme} default`} page={pagerPage} total={133} onGo={(p) => { pagerPage = p }} />
+      <Pager position="bottom" context={`${theme} default`} page={pagerPage} total={133} onGo={(p) => { pagerPage = p }} />
+      {#each pagerStates as state (state.name)}
+        <span class="variant-label">{state.name}</span>
+        <Pager position="top" context={`${theme} ${state.name}`} page={state.page} total={state.total} busy={state.busy ?? false} onGo={() => {}} />
+      {/each}
+      <span class="variant-label">single page (list that hides its controls: the top copy is absent, the bottom is the range)</span>
+      <Pager position="bottom" context={`${theme} single page`} page={1} total={12} quietSingle onGo={() => {}} />
+      <span class="variant-label">invalid entry hint (type 0, 8 or abc in the box and press Enter)</span>
+      <Pager position="top" context={`${theme} invalid entry`} page={3} total={133} onGo={() => {}} />
     </div>
   </div>
 
@@ -399,6 +425,12 @@
     color: var(--fg-secondary);
     font-family: var(--font-mono);
     font-size: var(--fs-label);
+  }
+
+  .pager-demos {
+    display: grid;
+    gap: var(--sp-2);
+    min-width: 0;
   }
 
   .stack {

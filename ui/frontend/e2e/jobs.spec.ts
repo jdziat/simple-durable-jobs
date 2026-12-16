@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { pager } from './helpers/pager'
 
 test.describe('Jobs Page', () => {
   test.beforeEach(async ({ page }) => {
@@ -72,9 +73,12 @@ test.describe('Jobs Page', () => {
   })
 
   test('pagination shows total count', async ({ page }) => {
-    const pagination = page.locator('.pagination')
-    await expect(pagination).toBeVisible()
-    await expect(pagination).toContainText('of')
+    // Above and below the list, both saying the same thing.
+    for (const position of ['top', 'bottom'] as const) {
+      const pagination = pager(page, position)
+      await expect(pagination).toBeVisible()
+      await expect(pagination).toContainText('of')
+    }
   })
 
   test('server-side sort caption is visible', async ({ page }) => {

@@ -3,7 +3,8 @@
   import Button from '../lib/components/Button.svelte'
   import ConfirmDialog from '../lib/components/ConfirmDialog.svelte'
   import PageHeader from '../lib/components/PageHeader.svelte'
-    import { friendlyError } from '../lib/loadError'
+  import Pager from '../lib/components/Pager.svelte'
+  import { friendlyError } from '../lib/loadError'
   import { absolute } from '../lib/time'
   import ActiveChips from './jobs/ActiveChips.svelte'
   import JobsBulkBar from './jobs/JobsBulkBar.svelte'
@@ -45,6 +46,9 @@
   })
 
   let confirm = $derived(page.confirm)
+  // One rule for both pagers: nothing to page while the first load runs, after a failed first load, or for an empty result.
+  let showPager = $derived(page.hasData && page.total > 0)
+  const LIST_ID = 'jobs-list'
 </script>
 
 <div class="jobs-page" class:has-selection={page.selected.size > 0}>
@@ -76,18 +80,19 @@
     </div>
   {/if}
 
-  <JobsTable {page} {narrow} />
+  {#snippet pager(position: 'top' | 'bottom')}
+    {#if showPager}
+      <Pager {position} page={page.filter.page} total={page.total} busy={page.loading} onGo={page.goToPage} scrollTo={LIST_ID} />
+    {/if}
+  {/snippet}
 
-  {#if page.hasData && !page.loading && page.total > 0}
-    <div class="pagination">
-      <span>Showing {page.rangeStart}-{page.rangeEnd} of {page.total}</span>
-      <div class="pagination-buttons">
-        <Button variant="secondary" disabled={page.filter.page <= 1} onclick={() => page.goToPage(page.filter.page - 1)}>Previous</Button>
-        <span class="page-info">Page {page.filter.page} of {page.totalPages}</span>
-        <Button variant="secondary" disabled={page.filter.page >= page.totalPages} onclick={() => page.goToPage(page.filter.page + 1)}>Next</Button>
-      </div>
-    </div>
-  {/if}
+  {@render pager('top')}
+
+  <div id={LIST_ID} class="list-anchor">
+    <JobsTable {page} {narrow} />
+  </div>
+
+  {@render pager('bottom')}
 
   {#if helpOpen}
     <ShortcutsHelp onClose={() => { helpOpen = false }} />
@@ -356,30 +361,9 @@
     color: var(--sig-danger);
   }
 
-  .pagination {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--sp-3);
-    color: var(--fg-secondary);
-  }
-
-  .pagination-buttons {
-    display: flex;
-    gap: var(--sp-2);
-    align-items: center;
-  }
-
-  .page-info {
-    color: var(--fg-secondary);
-    font-family: var(--font-mono);
-    font-size: var(--fs-label);
-  }
-
-  @media (max-width: 767px) {
-    .pagination {
-      align-items: flex-start;
-      flex-direction: column;
-    }
+  /* The bottom pager scrolls here: the list's top, clear of the sticky ticker. */
+  .list-anchor {
+    min-width: 0;
+    scroll-margin-top: calc(var(--chrome-h) + var(--sp-4));
   }
 </style>

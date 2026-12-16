@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { icons } from '../src/lib/icons'
 import { countRpc, failRpc, noLiveStream, rewriteRpc } from './helpers/rpc'
 import { JOBS } from './helpers/seed-data'
+import { pageBox, pager } from './helpers/pager'
 
 // I5 Workflows list: failed first, a status filter that is the URL, honest segments, a way to the
 // failed job. Read-only against the seed (one workflow, BatchProcess, root running, 1/3 done).
@@ -169,8 +170,10 @@ test.describe('Workflows: the card', () => {
 test.describe('Workflows: paging and states', () => {
   test('one page has no pager; many pages do, and Next asks for page 2 and writes the URL', async ({ page }) => {
     await open(page)
-    await expect(page.locator('.pagination')).toContainText('Showing 1-1 of 1')
-    await expect(page.locator('.pagination').getByRole('button')).toHaveCount(0)
+    // One page: the top pager is absent and the bottom one is only the range, as before.
+    await expect(pager(page, 'top')).toHaveCount(0)
+    await expect(pager(page, 'bottom')).toContainText('Showing 1-1 of 1')
+    await expect(pager(page, 'bottom').getByRole('button')).toHaveCount(0)
 
     await rewriteRpc(page, 'ListWorkflows', (m) => { m.total = '45' })
     const asked: number[] = []
@@ -178,12 +181,17 @@ test.describe('Workflows: paging and states', () => {
       if (new URL(r.url()).pathname.endsWith('/ListWorkflows')) asked.push(r.postDataJSON().page ?? 1)
     })
     await page.reload()
-    await expect(page.locator('.pagination')).toContainText('Page 1 of 3')
-    await page.getByRole('button', { name: 'Next' }).click()
+    await expect(pageBox(page, 'top')).toHaveValue('1')
+    await expect(pager(page, 'top')).toContainText('of 3')
+    await expect(pageBox(page, 'bottom')).toHaveValue('1')
+    await expect(pager(page, 'bottom')).toContainText('of 3')
+    await pager(page, 'bottom').getByRole('button', { name: 'Next', exact: true }).click()
     await expect(page).toHaveURL(/#\/workflows\?page=2$/)
-    await expect(page.locator('.pagination')).toContainText('Page 2 of 3')
+    await expect(pageBox(page, 'top')).toHaveValue('2')
+    await expect(pager(page, 'top')).toContainText('of 3')
+    await expect(pageBox(page, 'bottom')).toHaveValue('2')
     expect(asked).toContain(2)
-    await page.getByRole('button', { name: 'Previous' }).click()
+    await pager(page, 'bottom').getByRole('button', { name: 'Previous', exact: true }).click()
     await expect(page).toHaveURL(/#\/workflows$/)
     await page.unrouteAll({ behavior: 'ignoreErrors' })
   })
@@ -195,7 +203,8 @@ test.describe('Workflows: paging and states', () => {
     await expect(page.locator('.empty')).toContainText('fans out into child jobs')
     // Nothing has ever run and nothing is filtered: no tabs, no search, no "Showing 0-0 of 0", a workflow icon.
     await expect(page.locator('.filters')).toHaveCount(0)
-    await expect(page.locator('.pagination')).toHaveCount(0)
+    await expect(pager(page, 'top')).toHaveCount(0)
+    await expect(pager(page, 'bottom')).toHaveCount(0)
     await expect(page.getByRole('radiogroup')).toHaveCount(0)
     await expect(page.locator('.empty svg path')).toHaveAttribute('d', icons.workflow)
     // A docs text link (like Scheduled's), not a button that pretends to create one.
@@ -208,7 +217,8 @@ test.describe('Workflows: paging and states', () => {
     await expect(page.locator('.empty').getByRole('link')).toHaveCount(0)
     // A filtered empty result keeps its tabs (the way back), and still says nothing about "0-0 of 0".
     await expect(page.getByRole('radiogroup')).toBeVisible()
-    await expect(page.locator('.pagination')).toHaveCount(0)
+    await expect(pager(page, 'top')).toHaveCount(0)
+    await expect(pager(page, 'bottom')).toHaveCount(0)
   })
 
   test('first load fails: one plain page with Reload', async ({ page }) => {

@@ -5,6 +5,7 @@
   import Input from '../lib/components/Input.svelte'
   import LoadFailure from '../lib/components/LoadFailure.svelte'
   import PageHeader from '../lib/components/PageHeader.svelte'
+  import Pager from '../lib/components/Pager.svelte'
   import SegmentedControl from '../lib/components/SegmentedControl.svelte'
   import Select from '../lib/components/Select.svelte'
   import StaleChip from '../lib/components/StaleChip.svelte'
@@ -23,6 +24,10 @@
   let rows = $derived(page.rows)
   // Nothing has ever run and nothing is filtered: no tabs, search or pager over nothing.
   let neverAny = $derived(page.hasData && page.total === 0 && page.view.status === '' && page.view.q === '')
+
+  // Both pagers show once there is something to page; the top one is absent (and the bottom one is only the range) on a single page.
+  let showPager = $derived(!neverAny && page.total > 0)
+  const LIST_ID = 'workflows-list'
 
   $effect(() => {
     setDocumentTitle(failedFirstLoad ? loadFailedTitle('workflows') : titleForPath('/workflows'))
@@ -74,39 +79,38 @@
     </div>
     {/if}
 
-    {#if page.loading}
-      <ul class="workflow-list" aria-busy="true" aria-label="Loading workflows">
-        {#each Array.from({ length: 3 }) as _}
-          <li class="skeleton-card"></li>
-        {/each}
-      </ul>
-    {:else if rows.length === 0}
-      <EmptyState
-        icon="workflow"
-        link={page.view.status || page.view.q ? undefined : { href: DOCS, label: 'Workflows docs' }}
-        title={page.view.status || page.view.q ? 'No workflows match' : 'No workflows yet'}
-        hint={page.view.status || page.view.q ? 'Nothing matches the current filter on this page.' : 'A workflow is a job that fans out into child jobs. They are listed here once one runs.'}
-      />
-    {:else}
-      <ul class="workflow-list" aria-label="Workflows">
-        {#each rows as row (row.rootId)}
-          <WorkflowCard {page} {row} />
-        {/each}
-      </ul>
-    {/if}
+    {#snippet pager(position: 'top' | 'bottom')}
+      {#if showPager}
+        <Pager {position} page={page.view.page} total={page.total} busy={page.loading} quietSingle onGo={page.goToPage} scrollTo={LIST_ID} />
+      {/if}
+    {/snippet}
 
-    {#if !neverAny && page.total > 0}
-    <div class="pagination">
-      <span>Showing {page.range.start}-{page.range.end} of {page.total}</span>
-      {#if page.totalPages > 1 || page.view.page > 1}
-      <div class="pagination-buttons">
-        <Button variant="secondary" touch disabled={page.view.page <= 1} onclick={() => page.goToPage(page.view.page - 1)}>Previous</Button>
-        <span class="page-info">Page {page.view.page} of {page.totalPages}</span>
-        <Button variant="secondary" touch disabled={page.view.page >= page.totalPages} onclick={() => page.goToPage(page.view.page + 1)}>Next</Button>
-      </div>
+    {@render pager('top')}
+
+    <div id={LIST_ID} class="list-anchor">
+      {#if page.loading}
+        <ul class="workflow-list" aria-busy="true" aria-label="Loading workflows">
+          {#each Array.from({ length: 3 }) as _}
+            <li class="skeleton-card"></li>
+          {/each}
+        </ul>
+      {:else if rows.length === 0}
+        <EmptyState
+          icon="workflow"
+          link={page.view.status || page.view.q ? undefined : { href: DOCS, label: 'Workflows docs' }}
+          title={page.view.status || page.view.q ? 'No workflows match' : 'No workflows yet'}
+          hint={page.view.status || page.view.q ? 'Nothing matches the current filter on this page.' : 'A workflow is a job that fans out into child jobs. They are listed here once one runs.'}
+        />
+      {:else}
+        <ul class="workflow-list" aria-label="Workflows">
+          {#each rows as row (row.rootId)}
+            <WorkflowCard {page} {row} />
+          {/each}
+        </ul>
       {/if}
     </div>
-    {/if}
+
+    {@render pager('bottom')}
   {/if}
 </div>
 
@@ -145,26 +149,10 @@
     background: var(--skeleton);
   }
 
-  .pagination {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-3);
-    color: var(--fg-secondary);
+  .list-anchor {
+    min-width: 0;
+    scroll-margin-top: calc(var(--chrome-h) + var(--sp-4));
   }
-
-  .pagination-buttons {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-2);
-  }
-
-  .page-info {
-    color: var(--fg-secondary);
-    font-family: var(--font-mono);
-    font-size: var(--fs-label);
-  }
-
 
   @media (max-width: 767px) {
     .filters :global(.filter-input),
@@ -184,11 +172,6 @@
 
     .filters :global(.segmented-control button) {
       min-height: var(--ctl-touch);
-    }
-
-    .pagination {
-      align-items: flex-start;
-      flex-direction: column;
     }
   }
 </style>

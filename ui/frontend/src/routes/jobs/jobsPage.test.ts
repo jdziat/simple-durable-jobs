@@ -136,6 +136,50 @@ describe('select all matching (B1)', () => {
   })
 })
 
+describe('paging (jump to a page)', () => {
+  test('jumping writes the URL like Next does, asks for that page, and drops the selection', async () => {
+    const page = await loaded(20, 133, {}, '#/jobs?all=1')
+    page.togglePage()
+    expect(page.selected.size).toBe(20)
+    page.goToPage(5)
+    expect(hash).toBe('#/jobs?all=1&page=5')
+    expect(page.filter.page).toBe(5)
+    expect(page.selected.size).toBe(0)
+    await vi.waitFor(() => expect(fake.listJobs).toHaveBeenLastCalledWith(expect.objectContaining({ page: 5 }), expect.anything()))
+  })
+
+  test('a jump past the end lands on the last page; one to the page already shown does nothing', async () => {
+    const page = await loaded(20, 133, {}, '#/jobs?all=1')
+    page.goToPage(99)
+    expect(page.filter.page).toBe(7)
+    const reads = fake.listJobs.mock.calls.length
+    page.goToPage(7)
+    expect(fake.listJobs.mock.calls.length).toBe(reads)
+  })
+
+  test('the list shrinking under the reader moves them to the last page that exists, in place, and clears the selection', async () => {
+    const page = await loaded(20, 133, {}, '#/jobs?all=1&page=7')
+    page.toggleRow('j0')
+    expect(page.selected.size).toBe(1)
+    // Rows were deleted elsewhere: 45 left, so page 7 is gone. The server answers an empty page 7, then page 3.
+    fake.listJobs.mockImplementation(async (req: { page: number }) => ({ jobs: req.page > 3 ? [] : ids(5).map((id) => job(id)), total: 45n }))
+    await page.reload()
+    expect(page.filter.page).toBe(3)
+    expect(hash).toBe('#/jobs?all=1&page=3')
+    expect(page.selected.size).toBe(0)
+    expect(page.jobs.length).toBe(5)
+    expect(fake.listJobs.mock.calls.slice(-2).map((c) => c[0].page)).toEqual([7, 3])
+  })
+
+  test('a total of zero lands on page 1', async () => {
+    const page = await loaded(20, 133, {}, '#/jobs?all=1&page=7')
+    fake.listJobs.mockImplementation(async () => ({ jobs: [], total: 0n }))
+    await page.reload()
+    expect(page.filter.page).toBe(1)
+    expect(hash).toBe('#/jobs?all=1')
+  })
+})
+
 describe('cross-page retry confirm (B2)', () => {
   test('select all matching under Needs attention always asks before retrying', async () => {
     // The rows on this page are plain failed; the dead-lettered ones are on other pages.

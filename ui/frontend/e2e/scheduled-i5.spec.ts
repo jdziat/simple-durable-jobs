@@ -192,9 +192,9 @@ test.describe('Scheduled: states', () => {
     await expect(docs).toHaveAttribute('rel', /noopener/)
     await expect(empty.getByRole('button')).toHaveCount(0)
     await expect(page.locator('.summary')).toHaveCount(0)
-    // No filters over nothing, and the icon is a clock, not a magnifier.
+    // No filters over nothing, and the icon is the scheduled calendar, not a magnifier.
     await expect(page.locator('.filters')).toHaveCount(0)
-    await expect(empty.locator('svg path')).toHaveAttribute('d', icons.schedule)
+    await expect(empty.locator('svg path')).toHaveAttribute('d', icons.calendar)
   })
 
   test('first load fails: one plain page with Reload', async ({ page }) => {

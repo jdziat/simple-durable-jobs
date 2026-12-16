@@ -109,7 +109,7 @@
 
     {#if page.hasData && page.all.length === 0 && !page.filtered}
       <EmptyState
-        icon="schedule"
+        icon="calendar"
         title="No scheduled jobs"
         hint="Register recurring work in your application and it is listed here."
         code="queue.Schedule()"
