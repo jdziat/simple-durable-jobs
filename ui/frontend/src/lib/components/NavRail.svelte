@@ -28,7 +28,7 @@
     { label: 'Dashboard', href: '#/', path: '/', icon: 'dashboard' },
     { label: 'Jobs', href: '#/jobs', path: '/jobs', icon: 'jobs' },
     { label: 'Queues', href: '#/queues', path: '/queues', icon: 'queue' },
-    { label: 'Scheduled', href: '#/scheduled', path: '/scheduled', icon: 'schedule' },
+    { label: 'Scheduled', href: '#/scheduled', path: '/scheduled', icon: 'calendar' },
     { label: 'Workflows', href: '#/workflows', path: '/workflows', icon: 'workflow' },
   ]
 
@@ -85,7 +85,7 @@
       <!-- The link's name comes from its content (label + badge text), so it is
            e.g. "Jobs 7 failed jobs". No aria-label override, which would hide the badge. -->
       <a href={item.href} class:active={isActive(item.path)} aria-current={isActive(item.path) ? 'page' : undefined}>
-        <svg viewBox="0 0 28 28" aria-hidden="true"><path d={icons[item.icon]} /></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons[item.icon]} /></svg>
         <span class="nav-label">{item.label}</span>
         {#if badge}
           <span class="nav-badge {badge.tone}" data-badge={badge.tone}>
@@ -181,7 +181,7 @@
     height: var(--icon-md);
     fill: none;
     stroke: currentColor;
-    stroke-width: 2;
+    stroke-width: 1.75;
     stroke-linecap: round;
     stroke-linejoin: round;
   }

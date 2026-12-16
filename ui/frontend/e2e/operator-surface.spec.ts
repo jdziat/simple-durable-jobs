@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { COUNTS, JOBS, METADATA, TENANTS } from './helpers/seed-data'
+import { pager } from './helpers/pager'
 
 async function expectJobRow(page: Page, jobId: string, visible: boolean) {
   const row = page.locator('.jobs-table tbody tr').filter({ has: page.locator(`.id[title="${jobId}"]`) })
@@ -72,7 +73,8 @@ test.describe('Operator Surface', () => {
     await expectJobRow(page, JOBS.DEADLETTERED_1, true)
     await expectJobRow(page, JOBS.DEADLETTERED_ACME_2, true)
     await expectJobRow(page, JOBS.DEADLETTERED_REQUEUE, false)
-    await expect(page.locator('.pagination')).toContainText(`of ${COUNTS.DEADLETTERED_ACME}`)
+    await expect(pager(page, 'top')).toContainText(`of ${COUNTS.DEADLETTERED_ACME}`)
+    await expect(pager(page, 'bottom')).toContainText(`of ${COUNTS.DEADLETTERED_ACME}`)
   })
 
   test('job detail renders tenant and metadata table rows', async ({ page }) => {

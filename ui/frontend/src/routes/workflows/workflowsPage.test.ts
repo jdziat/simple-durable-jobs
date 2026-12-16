@@ -86,6 +86,27 @@ describe('what asks the server', () => {
     expect(page.view.page).toBe(1)
   })
 
+  test('a page past the last one (the list shrank, or a stale link) moves to the last page, in place, and asks again', async () => {
+    fake.listWorkflows.mockImplementation(async (req: { page: number }) => answer(req.page > 2 ? [] : [wf('a')], 30))
+    hash = '#/workflows?page=9'
+    const page = createWorkflowsPage()
+    await page.reload()
+    expect(fake.listWorkflows.mock.calls.map((c) => c[0].page)).toEqual([9, 2])
+    expect(page.view.page).toBe(2)
+    expect(page.rows.map((r) => r.rootId)).toEqual(['a'])
+    // A correction, not a history entry: the URL was replaced.
+    expect(replaced.at(-1)).toBe('#/workflows?page=2')
+  })
+
+  test('a total that shrinks to nothing lands on page 1', async () => {
+    fake.listWorkflows.mockImplementation(async () => answer([], 0))
+    hash = '#/workflows?page=4'
+    const page = createWorkflowsPage()
+    await page.reload()
+    expect(page.view.page).toBe(1)
+    expect(replaced.at(-1)).toBe('#/workflows')
+  })
+
   test('clearing returns to the default view and asks for it', async () => {
     const page = await loaded([wf('a')], 45, '#/workflows?status=failed&q=x&sort=progress&page=2')
     page.clearFilters()

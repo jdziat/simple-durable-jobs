@@ -1,9 +1,12 @@
+// Navigation icons (dashboard, jobs, queue, calendar, workflow) were drawn with Gemini 3.1 Pro on a 24 grid:
+// outline only, 1.75 stroke, round caps and joins, 3px safe margin, 2px corners. Draw them in a 24 viewBox.
 export const icons = {
-  dashboard: 'M3 13h8V3H3v10Zm10 8h8V3h-8v18ZM3 21h8v-6H3v6Zm2-16h4v6H5V5Zm10 0h4v16h-4V5ZM5 17h4v2H5v-2Z',
-  jobs: 'M6 3h9l5 5v16H6V3Zm8 2v5h5M9 14h8M9 18h8M9 22h5',
-  queue: 'M4 7h16v4H4V7Zm0 6h16v4H4v-4Zm0 6h16v4H4v-4ZM7 9h.01M7 15h.01M7 21h.01',
+  dashboard: 'M5 3h6c1.1 0 2 0.9 2 2v4c0 1.1 -0.9 2 -2 2H5C3.9 11 3 10.1 3 9V5C3 3.9 3.9 3 5 3ZM17 3h2c1.1 0 2 0.9 2 2v4c0 1.1 -0.9 2 -2 2h-2c-1.1 0 -2 -0.9 -2 -2V5c0 -1.1 0.9 -2 2 -2ZM5 13h2c1.1 0 2 0.9 2 2v4c0 1.1 -0.9 2 -2 2H5c-1.1 0 -2 -0.9 -2 -2v-4c0 -1.1 0.9 -2 2 -2ZM13 13h6c1.1 0 2 0.9 2 2v4c0 1.1 -0.9 2 -2 2h-6c-1.1 0 -2 -0.9 -2 -2v-4c0 -1.1 0.9 -2 2 -2Z',
+  jobs: 'M6 3H18A2 2 0 0 1 20 5V19A2 2 0 0 1 18 21H6A2 2 0 0 1 4 19V5A2 2 0 0 1 6 3ZM8 8H16M8 12H16M8 16H13',
+  queue: 'M5 3H17A2 2 0 0 1 17 7H5A2 2 0 0 1 5 3ZM5 10H19A2 2 0 0 1 19 14H5A2 2 0 0 1 5 10ZM5 17H13A2 2 0 0 1 13 21H5A2 2 0 0 1 5 17Z',
   schedule: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v5l3 2',
-  workflow: 'M6 6h6v6H6V6Zm12 0h6v6h-6V6ZM6 18h6v6H6v-6Zm6-9h6M9 12v6M21 12v4a2 2 0 0 1-2 2h-7',
+  calendar: 'M5 5h14c1.1 0 2 0.9 2 2v12c0 1.1 -0.9 2 -2 2H5c-1.1 0 -2 -0.9 -2 -2V7c0 -1.1 0.9 -2 2 -2ZM8 3v4M16 3v4M3 10h18M15 15.5c0 1.66 -1.34 3 -3 3s-3 -1.34 -3 -3s1.34 -3 3 -3s3 1.34 3 3ZM12 13.5v2h1.5',
+  workflow: 'M5 9H7A2 2 0 0 1 9 11V13A2 2 0 0 1 7 15H5A2 2 0 0 1 3 13V11A2 2 0 0 1 5 9ZM17 3H19A2 2 0 0 1 21 5V7A2 2 0 0 1 19 9H17A2 2 0 0 1 15 7V5A2 2 0 0 1 17 3ZM17 15H19A2 2 0 0 1 21 17V19A2 2 0 0 1 19 21H17A2 2 0 0 1 15 19V17A2 2 0 0 1 17 15ZM15 6H12V18H15M12 12H9',
   retry: 'M21 12a8 8 0 1 1-2.34-5.66L21 8M21 3v5h-5',
   pause: 'M8 5h4v18H8V5Zm8 0h4v18h-4V5Z',
   resume: 'M7 5v18l15-9L7 5Z',

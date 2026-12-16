@@ -5,9 +5,10 @@
 // cancelled (running AND pending children together). Sorting and "failed first" can only reorder the
 // page that was loaded; they do not look at other pages.
 
+import { DEFAULT_PAGE_SIZE } from './pagerModel'
 import { segmentsOf, type Segments } from './workflowProgress'
 
-export const PAGE_SIZE = 20
+export const PAGE_SIZE = DEFAULT_PAGE_SIZE
 
 /** The filter row. The empty value is "All". These are root-job statuses (what the server filters on). */
 export const STATUS_FILTERS: { value: string; label: string }[] = [
@@ -157,10 +158,5 @@ export function failedTarget(
   return `#/workflows/${encodeURIComponent(rootId)}`
 }
 
-export function pageCount(total: number, size = PAGE_SIZE): number {
-  return Math.max(1, Math.ceil(total / size))
-}
-
-export function rangeOf(total: number, page: number, size = PAGE_SIZE): { start: number; end: number } {
-  return { start: total === 0 ? 0 : Math.min((page - 1) * size + 1, total), end: Math.min(page * size, total) }
-}
+// Page arithmetic is shared with Jobs: one definition in pagerModel.ts.
+export { pageCount, rangeOf } from './pagerModel'

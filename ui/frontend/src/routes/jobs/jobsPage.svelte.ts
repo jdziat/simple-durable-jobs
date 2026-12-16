@@ -36,6 +36,7 @@ import {
   type JobsFilter,
   type JobsSortKey,
 } from '../../lib/jobsQuery'
+import { clampPage, pageCount, rangeOf } from '../../lib/pagerModel'
 import { displayStatus, mapJob, type JobItem, type RowAction } from '../../lib/jobsRows'
 import {
   describeScope,
@@ -121,25 +122,38 @@ export function createJobsPage(navigate: (path: string) => void) {
   // asks the current question; polls and live events refresh in place.
   const res = createResource<JobsPage>({
     fetcher: async (signal) => {
-      const q = toListQuery(filter, Date.now())
-      const response = await jobsClient.listJobs(
-        {
-          status: q.status,
-          queue: q.queue,
-          type: q.type,
-          search: q.search,
-          tenant: q.tenant,
-          since: q.since ? Timestamp.fromDate(q.since) : undefined,
-          until: q.until ? Timestamp.fromDate(q.until) : undefined,
-          metaContains: q.metaContains,
-          page: q.page,
-          limit: q.limit,
-          sortKey: q.sortKey,
-          sortDir: q.sortDir,
-        },
-        { signal },
-      )
-      return { jobs: response.jobs.map(mapJob), total: Number(response.total) }
+      const ask = async () => {
+        const q = toListQuery(filter, Date.now())
+        const response = await jobsClient.listJobs(
+          {
+            status: q.status,
+            queue: q.queue,
+            type: q.type,
+            search: q.search,
+            tenant: q.tenant,
+            since: q.since ? Timestamp.fromDate(q.since) : undefined,
+            until: q.until ? Timestamp.fromDate(q.until) : undefined,
+            metaContains: q.metaContains,
+            page: q.page,
+            limit: q.limit,
+            sortKey: q.sortKey,
+            sortDir: q.sortDir,
+          },
+          { signal },
+        )
+        return { jobs: response.jobs.map(mapJob), total: Number(response.total) }
+      }
+      let answer = await ask()
+      // The list shrank under the reader (or the link names a page that is gone): the page asked for is past
+      // the last one. Move to the last page that exists, write the URL in place (a correction is not a new
+      // history entry), drop the selection like any page change, and ask again, so the empty page is never shown.
+      if (!signal.aborted && filter.page > pageCount(answer.total, PAGE_LIMIT)) {
+        filter = { ...filter, page: pageCount(answer.total, PAGE_LIMIT) }
+        clearSelection('Selection cleared because the list changed.')
+        writeUrl('replace')
+        answer = await ask()
+      }
+      return answer
     },
     intervalMs: routePollMs,
     frozen: liveFrozen,
@@ -150,9 +164,9 @@ export function createJobsPage(navigate: (path: string) => void) {
   const jobs = () => res.data?.jobs ?? []
   const total = () => res.data?.total ?? 0
   const pageIds = () => jobs().map((j) => j.id)
-  const rangeStart = () => (total() === 0 ? 0 : Math.min((filter.page - 1) * PAGE_LIMIT + 1, total()))
-  const rangeEnd = () => Math.min(filter.page * PAGE_LIMIT, total())
-  const totalPages = () => Math.max(1, Math.ceil(total() / PAGE_LIMIT))
+  const rangeStart = () => rangeOf(total(), filter.page, PAGE_LIMIT).start
+  const rangeEnd = () => rangeOf(total(), filter.page, PAGE_LIMIT).end
+  const totalPages = () => pageCount(total(), PAGE_LIMIT)
   const pageState = () => pageSelection(selected, pageIds())
 
   function reload() {
@@ -277,7 +291,7 @@ export function createJobsPage(navigate: (path: string) => void) {
   }
 
   function goToPage(page: number) {
-    const clamped = Math.min(Math.max(1, page), totalPages())
+    const clamped = clampPage(page, totalPages())
     if (clamped === filter.page) return
     update({ page: clamped }, 'push', false)
   }

@@ -617,7 +617,8 @@ test.describe('Jobs: gate fixes', () => {
     await expect(page.locator('.skeleton-row').first()).toBeVisible()
     await expect(page.getByText(/Showing \d+-\d+ of/)).toHaveCount(0)
     await expect(rows(page).first()).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByText(/Showing 1-\d+ of/)).toBeVisible()
+    await expect(page.getByText(/Showing 1-\d+ of/).first()).toBeVisible()
+    await expect(page.getByText(/Showing 1-\d+ of/)).toHaveCount(2)
   })
 
   test('explanatory sentences are tooltips, not permanent text (D8)', async ({ page }) => {
@@ -652,7 +653,7 @@ test.describe('Jobs: gate fixes', () => {
     const search = page.getByLabel('Search jobs')
     const border = await search.evaluate((el) => getComputedStyle(el).borderTopColor)
     await expect(page.getByRole('button', { name: /^Views/ })).toHaveCSS('border-top-color', border)
-    await expect(page.locator('.range')).toHaveCSS('border-top-color', border)
+    await expect(page.getByRole('group', { name: 'Time range' })).toHaveCSS('border-top-color', border)
     await page.locator('h1').click()
     for (let i = 0; i < 40; i++) {
       await page.keyboard.press('Tab')
@@ -737,7 +738,8 @@ test.describe('Jobs: bulk bar (D1-D4, D12)', () => {
     const bar = page.getByTestId('bulk-bar')
     await expect(bar).toBeVisible()
     const box = (await bar.boundingBox())!
-    const nav = (await page.locator('nav').last().boundingBox())
+    // The bottom tab bar, by its name: the list's own pager is a <nav> too, and is not what the bar must clear.
+    const nav = (await page.getByRole('navigation', { name: 'Primary' }).last().boundingBox())
     expect(box.y + box.height).toBeLessThanOrEqual(812 - 56 + 0.5)
     if (nav) expect(box.y + box.height).toBeLessThanOrEqual(nav.y + 0.5)
     for (const sel of ['.bulk-retry', '.bulk-delete', '.bulk-clear']) {

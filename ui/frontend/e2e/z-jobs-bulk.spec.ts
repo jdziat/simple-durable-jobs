@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { pager } from './helpers/pager'
 
 // I3 bulk actions. These mutate seeded jobs, so the file name sorts last: every
 // spec that counts rows has already run against the pristine seed.
@@ -169,7 +170,7 @@ test.describe('Jobs: bulk actions', () => {
   test('bulk delete needs the typed count, then reports what was deleted', async ({ page }) => {
     // Standalone jobs only: the server skips fan-out sub-jobs of a live parent, and that has its own test.
     await open(page, '/#/jobs?status=completed&type=ProcessOrder')
-    const before = Number(/of (\d+)/.exec((await page.locator('.pagination').textContent())!)![1])
+    const before = Number(/of (\d+)/.exec((await pager(page, 'bottom').getByTestId('pager-range').textContent())!)![1])
     await box(page, 0).check()
     await box(page, 1).check()
     await page.locator('.bulk-delete').click()
@@ -183,7 +184,8 @@ test.describe('Jobs: bulk actions', () => {
     await expect(confirm).toBeEnabled()
     await confirm.click()
     await expect(page.getByTestId('bulk-result')).toContainText('2 deleted')
-    await expect(page.locator('.pagination')).toContainText(`of ${before - 2}`)
+    await expect(pager(page, 'bottom')).toContainText(`of ${before - 2}`)
+    await expect(pager(page, 'top')).toContainText(`of ${before - 2}`)
   })
 
   test('with live updates frozen, the delete confirm says when the list was frozen', async ({ page }) => {
